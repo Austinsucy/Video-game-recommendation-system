@@ -180,6 +180,6 @@ def test_collision_spreading_is_skipped_only_above_the_game_cap(dbs, cfg, tmp_pa
         return {k: m["collisionsSpread"] for k, m in methods.items() if k.endswith(":votes_max")}
 
     assert spread_flags("capped") == {"1k:votes_max": True, "90k:votes_max": True}
-    monkeypatch.setattr("pipeline.publish.MAX_GAMES", 35)
+    monkeypatch.setattr("pipeline.config.CON3_MAX_GAMES", 35)
     assert spread_flags("over") == {"1k:votes_max": True, "90k:votes_max": False}
     assert cfg["layout"]["collision_min_distance"] > 0

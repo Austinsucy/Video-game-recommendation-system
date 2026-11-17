@@ -286,3 +286,41 @@ def test_target_count_must_be_a_positive_whole_number(bad):
     cfg["selection"]["target_count"] = bad
     with pytest.raises(ConfigError):
         validate_config(cfg)
+
+
+GOOD_PERSONAL_MAP = {
+    "max_games": 1000,
+    "tsne_min_games": 50,
+    "steam_timeout_seconds": 10,
+    "layout_threads": 4,
+    "max_concurrent_layouts": 2,
+    "max_concurrent_imports": 4,
+}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"tsne_min_games": 1},
+        {"tsne_min_games": 1001},
+        {"max_games": 1101},
+        {"steam_timeout_seconds": 0},
+        {"max_games": True},
+        {"max_games": None},
+        {"layout_threads": 0},
+        {"max_concurrent_layouts": 0},
+        {"max_concurrent_imports": 1.5},
+        {"layout_threads": None},
+    ],
+)
+def test_personal_map_bounds_are_enforced(change):
+    cfg = load_config()
+    cfg["personal_map"] = {**GOOD_PERSONAL_MAP, **change}
+    with pytest.raises(ConfigError, match="personal_map"):
+        validate_config(cfg)
+
+
+def test_personal_map_may_use_the_whole_allowed_range():
+    cfg = load_config()
+    cfg["personal_map"] = {**GOOD_PERSONAL_MAP, "max_games": 1100, "tsne_min_games": 2, "steam_timeout_seconds": 0.5}
+    validate_config(cfg)

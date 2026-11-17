@@ -17,7 +17,6 @@ Every step is deterministic: the same corpus and config give the same map.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sqlite3
 import sys
@@ -25,34 +24,31 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from scipy.sparse import csr_matrix
-from scipy.sparse.csgraph import connected_components
+from scipy.sparse import csr_array
 from scipy.spatial import cKDTree
 from sklearn.cluster import KMeans
-from sklearn.decomposition import PCA
-from sklearn.manifold import TSNE
 from threadpoolctl import threadpool_limits
 
 from backend.app.db import DB_PATH
-from pipeline import publish
+from pipeline import config, publish
 from pipeline.config import (
     ARTIFACTS_DIR,
     MAP_DB_PATH,
     is_valid_version_id,
     load_config,
-    vectorization_params,
 )
 from pipeline.export_map import export_map_db
+from pipeline.layout import layout_2d, separate_collisions
+from pipeline.map_vectors import MapVectors
 from pipeline.vectorize import (
     EMBEDDING_METHODS,
     SIMILARITY_DECIMALS,
     TagCorpus,
+    corpus_hash,
     load_corpus_for,
     neighbor_indices,
-    vectorize,
+    positioned_vectors,
 )
-
-MAX_SEPARATION_PASSES = 100
 
 
 @dataclass(frozen=True)
@@ -65,6 +61,8 @@ class MapBuild:
     cluster_sizes: tuple[int, ...]
     collisions_moved: int
     collisions_spread: bool
+    game_ids: np.ndarray
+    vectors: np.ndarray
 
 
 def nearest_neighbors(vectors: np.ndarray, game_ids: np.ndarray, k: int) -> list[dict]:
@@ -83,116 +81,12 @@ def nearest_neighbors(vectors: np.ndarray, game_ids: np.ndarray, k: int) -> list
     ]
 
 
-def _scale_to_extent(coords: np.ndarray, extent: float) -> np.ndarray:
-    """Centre on the origin and scale so the largest |coordinate| is `extent`.
-
-    Collision separation afterwards can push a point slightly past `extent`.
-    """
-    coords = coords - coords.mean(axis=0)
-    peak = np.abs(coords).max()
-    return coords * (extent / peak) if peak > 0 else coords
-
-
-def pca_layout(vectors: np.ndarray, layout: dict, seed: int) -> np.ndarray:
-    """The two directions of largest spread. The full SVD solver needs no seed."""
-    return PCA(n_components=2, svd_solver="full").fit_transform(vectors)
-
-
-def tsne_layout(vectors: np.ndarray, layout: dict, seed: int) -> np.ndarray:
-    """Keeps each game near its cosine neighbours; distances between islands mean little.
-
-    sklearn requires perplexity < n games, which only bites on tiny test corpora.
-    """
-    perplexity = min(layout["tsne_perplexity"], len(vectors) - 1)
-    return TSNE(
-        n_components=2, metric="cosine", init="pca", perplexity=perplexity, random_state=seed
-    ).fit_transform(vectors)
-
-
-LAYOUTS = {"pca": pca_layout, "tsne": tsne_layout}
-
-
-def layout_2d(vectors: np.ndarray, layout: dict, seed: int) -> np.ndarray:
-    """(n, 2) coordinates from the configured `layout.method`, scaled to `coordinate_extent`."""
-    coords = LAYOUTS[layout["method"]](vectors, layout, seed)
-    return _scale_to_extent(coords, layout["coordinate_extent"])
-
-
 def neighbors_kept_on_map(coords: np.ndarray, vectors: np.ndarray, k: int) -> float:
     """Mean share of each game's k cosine neighbours that are among its k closest map points."""
     _, nearest = cKDTree(coords).query(coords, k=k + 1)
     on_map = [row[row != i][:k] for i, row in enumerate(nearest)]  # a duplicate point can push self out of column 0
     true = neighbor_indices(vectors, k)
     return float(np.mean([len(set(a) & set(b)) / k for a, b in zip(on_map, true)]))
-
-
-def _closest_pair_distance(coords: np.ndarray) -> float:
-    if len(coords) < 2:
-        return float("inf")
-    _, nearest = cKDTree(coords).query(coords, k=2)
-    other = np.array([row[row != i][0] for i, row in enumerate(nearest)])
-    return float(np.hypot(*(coords - coords[other]).T).min())
-
-
-def _close_groups(coords: np.ndarray, min_distance: float) -> np.ndarray:
-    """Component label per point; points are joined when strictly closer than `min_distance`."""
-    n = len(coords)
-    # cKDTree counts a pair at exactly the radius as close, so widen it and filter with hypot.
-    pairs = cKDTree(coords).query_pairs(min_distance * (1 + 1e-9), output_type="ndarray")
-    gap = np.hypot(*(coords[pairs[:, 0]] - coords[pairs[:, 1]]).T)
-    pairs = pairs[gap < min_distance]
-    close = csr_matrix((np.ones(len(pairs), dtype=bool), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
-    return connected_components(close, directed=False)[1]
-
-
-def separate_collisions(
-    coords: np.ndarray, game_ids: np.ndarray, min_distance: float
-) -> tuple[np.ndarray, int]:
-    """Spread apart points that sit closer than `min_distance`.
-
-    Games with identical tag vectors share one coordinate, which would hide all
-    but one of them. Each group of mutually close points (joined through chains
-    of close points) is placed on a small ring around its centre, in game_id
-    order. A ring can land near a point outside its group, so grouping and
-    placement repeat until a pass moves nothing.
-
-    Guarantee: on return every pair of points is at least `min_distance` apart,
-    or this raises. Points can end slightly farther from the origin than they
-    started. Returns the new coordinates and how many distinct points moved.
-    """
-    out = coords.copy()
-    moved: set[int] = set()
-    for _ in range(MAX_SEPARATION_PASSES):
-        group = _close_groups(out, min_distance)
-        by_group = np.argsort(group, kind="stable")
-        sizes = np.bincount(group)
-        bounds = np.concatenate([[0], np.cumsum(sizes)])
-        placed = out.copy()
-        changed = False
-        for g in np.flatnonzero(sizes >= 2):
-            members = by_group[bounds[g] : bounds[g + 1]]
-            members = members[np.argsort(game_ids[members], kind="stable")]
-            centre = out[members].mean(axis=0)
-            # Chord between ring neighbours is 2 r sin(pi/k); the factor adds float margin.
-            radius = 1.001 * min_distance / (2 * np.sin(np.pi / len(members)))
-            angles = 2 * np.pi * np.arange(len(members)) / len(members)
-            placed[members] = centre + radius * np.column_stack([np.cos(angles), np.sin(angles)])
-            moved.update(members.tolist())
-            changed = True
-        out = placed
-        if not changed:
-            break
-    else:
-        raise RuntimeError(
-            f"collision separation did not settle in {MAX_SEPARATION_PASSES} passes"
-        )
-    closest = _closest_pair_distance(out)
-    if closest < min_distance:
-        raise RuntimeError(
-            f"collision separation left two games {closest:.6g} apart, "
-            f"below collision_min_distance {min_distance}"
-        )
-    return out, len(moved)
 
 
 def assign_clusters(vectors: np.ndarray, n_clusters: int, n_init: int, seed: int) -> np.ndarray:
@@ -218,9 +112,10 @@ def cluster_rows(n_clusters: int, colors: list[str]) -> list[dict]:
 
 
 def build_map_from_vectors(
-    vectors: np.ndarray, game_ids: np.ndarray, cfg: dict, spread_collisions: bool = True
+    vectors: np.ndarray, game_ids: np.ndarray, cfg: dict
 ) -> MapBuild:
-    """`spread_collisions=False` is for maps over publish.MAX_GAMES (1,100, CON 3), where the spacing cannot be met."""
+    """Above CON 3's size, collision spreading is skipped: the 1-unit spacing cannot be met."""
+    spread_collisions = len(game_ids) <= config.CON3_MAX_GAMES
     layout = cfg["layout"]
     seed, n_clusters = cfg["random_seed"], cfg["cluster_count"]
     coords = layout_2d(vectors, layout, seed)
@@ -246,28 +141,14 @@ def build_map_from_vectors(
         cluster_sizes=tuple(int(c) for c in np.bincount(labels, minlength=n_clusters)),
         collisions_moved=moved,
         collisions_spread=spread_collisions,
+        game_ids=game_ids,
+        vectors=vectors,
     )
 
 
 def build_map(corpus: TagCorpus, cfg: dict) -> MapBuild:
-    """Games whose vector is all zeros (no tags under a tag method) have no position and are left out."""
-    vectors = vectorize(corpus, cfg["vectorization"]["method"], vectorization_params(cfg))
-    kept = np.flatnonzero(np.linalg.norm(vectors, axis=1) > 0)
-    return build_map_from_vectors(
-        vectors[kept], corpus.game_ids[kept], cfg, spread_collisions=len(kept) <= publish.MAX_GAMES
-    )
-
-
-def corpus_hash(corpus: TagCorpus) -> str:
-    """Fingerprint of the exact data the vectors were built from."""
-    digest = hashlib.sha256()
-    digest.update(corpus.game_ids.tobytes())
-    digest.update(corpus.votes.tobytes())
-    digest.update(corpus.order.tobytes())
-    digest.update(json.dumps([corpus.titles, corpus.tags, corpus.descriptions]).encode())
-    digest.update(corpus.features.strength.tobytes())
-    digest.update(json.dumps([corpus.features.categories, corpus.features.names]).encode())
-    return digest.hexdigest()
+    game_ids, vectors = positioned_vectors(corpus, cfg)
+    return build_map_from_vectors(vectors, game_ids, cfg)
 
 
 def map_version_exists(db_path: Path, version: str) -> bool:
@@ -291,7 +172,7 @@ def summary(build: MapBuild, version: str, method: str, left_out: int) -> str:
             f"cluster sizes: {list(build.cluster_sizes)}",
             f"collisions moved: {build.collisions_moved}"
             if build.collisions_spread
-            else f"collisions: not spread (over {publish.MAX_GAMES} games)",
+            else f"collisions: not spread (over {config.CON3_MAX_GAMES} games)",
         ]
     )
 
@@ -351,12 +232,17 @@ def main(argv: list[str] | None = None) -> None:
     print(f"artifact: {artifact}")
 
     if args.publish:
+        dataset_hash = corpus_hash(corpus)
+        vectors_path = MapVectors(
+            version, build.game_ids, csr_array(build.vectors), dataset_hash
+        ).save(ARTIFACTS_DIR)
+        print(f"saved {vectors_path}")
         publish.publish_map(
             version,
             build.clusters,
             build.positions,
             build.neighbors,
-            dataset_hash=corpus_hash(corpus),
+            dataset_hash=dataset_hash,
             config_snapshot={**cfg, "map_version": version},
             feature_artifact_ref=f"vectorization:{method}",
             max_games=cfg["max_map_games"],
