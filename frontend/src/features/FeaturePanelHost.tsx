@@ -8,13 +8,18 @@ import SaveSharePanel from './SaveSharePanel';
 import ScanPanel from './ScanPanel';
 import SteamLibraryPanel from './SteamLibraryPanel';
 import type { ScanState } from './useScan';
+import type { SteamLibraryState } from './useSteamLibrary';
 
 interface FeaturePanelHostProps {
   feature: FeatureId;
   games: MapGame[];
-  /** Every genre in the map, sorted. */
+  /** Every genre on the map on screen, sorted. */
   genres: string[];
   scan: ScanState;
+  steam: SteamLibraryState;
+  mapFailed: boolean;
+  onShowFullMap: () => void;
+  onClearLibrary: () => void;
   onClose: () => void;
   selectedGenre: string;
   onGenreChange: (genre: string) => void;
@@ -26,6 +31,10 @@ export default function FeaturePanelHost({
   games,
   genres,
   scan,
+  steam,
+  mapFailed,
+  onShowFullMap,
+  onClearLibrary,
   onClose,
   selectedGenre,
   onGenreChange,
@@ -54,7 +63,15 @@ export default function FeaturePanelHost({
       return <SaveSharePanel onClose={onClose} />;
 
     case 'steam':
-      return <SteamLibraryPanel onClose={onClose} />;
+      return (
+        <SteamLibraryPanel
+          steam={steam}
+          mapFailed={mapFailed}
+          onShowFullMap={onShowFullMap}
+          onClear={onClearLibrary}
+          onClose={onClose}
+        />
+      );
 
     case 'help':
       return <HelpPanel onClose={onClose} />;

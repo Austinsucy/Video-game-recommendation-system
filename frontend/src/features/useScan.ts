@@ -23,7 +23,8 @@ export interface ScanState {
 /**
  * SC 1: picks a random game every 5 seconds and hands it to `onPick`
  * until stopped. With the genre filter (GV 1) on, it only picks games in
- * that genre. It never picks the same game twice in a row.
+ * that genre. It never picks the same game twice in a row. It stops when
+ * `games` becomes a different array, such as when another map comes on screen.
  */
 export function useScan(
   games: MapGame[] | null,
@@ -33,7 +34,13 @@ export function useScan(
   const [running, setRunning] = useState(false);
   const [current, setCurrent] = useState<MapGame | null>(null);
   const [step, setStep] = useState(0);
+  const [scannedGames, setScannedGames] = useState(games);
   const onPickRef = useRef(onPick);
+
+  if (scannedGames !== games) {
+    setScannedGames(games);
+    setRunning(false);
+  }
 
   useEffect(() => {
     onPickRef.current = onPick;

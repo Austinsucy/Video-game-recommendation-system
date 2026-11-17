@@ -9,6 +9,7 @@ import FeaturePanelHost from './features/FeaturePanelHost';
 import { featureButtonId, type FeatureId } from './features/features';
 import { matchesGenre } from './features/genreFilter';
 import { useScan } from './features/useScan';
+import { useSteamLibrary } from './features/useSteamLibrary';
 import { getGameDetails, getMap } from './services/gameService';
 import type { GameDetails, GameSummary, MapData, MapGame } from './services/gameService';
 import type { ThemeMode } from './theme';
@@ -27,14 +28,29 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
   const [map, setMap] = useState<MapData | null>(null);
   const [mapError, setMapError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [selectedGame, setSelectedGame] = useState<MapGame | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [details, setDetails] = useState<GameDetails | null>(null);
   const [detailsError, setDetailsError] = useState<{ id: number; message: string } | null>(null);
   const [activeFeature, setActiveFeature] = useState<FeatureId | null>(null);
   const [selectedGenre, setSelectedGenre] = useState('');
   const mapRef = useRef<GameMapHandle>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+
+  // The map on screen: the personal library map or the full map. Everything
+  // below reads this, never map.games.
+  const steam = useSteamLibrary(map);
+  const games = steam.games ?? map?.games ?? null;
+  const gameById = useMemo(() => new Map((games ?? []).map((game) => [game.id, game])), [games]);
+  if (selectedId !== null && games && !gameById.has(selectedId)) setSelectedId(null);
+  const selectedGame = selectedId === null ? null : gameById.get(selectedId) ?? null;
+  const selectedGameId = selectedGame?.id ?? null;
   const infoPanelOpen = selectedGame !== null;
+  const genres = useMemo(
+    () => [...new Set((games ?? []).flatMap((game) => game.genres))].sort(),
+    [games],
+  );
+  // The genre filter returns on its own when the full map comes back.
+  const activeGenre = genres.includes(selectedGenre) ? selectedGenre : '';
 
   // GM 2: load the map once; a failed load shows no nodes and a retry button (REL 3).
   useEffect(() => {
@@ -50,9 +66,9 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
   // GIP 1: the title shows at once; the rest fills in when the details arrive.
   // A late response for a previously selected game is ignored.
   useEffect(() => {
-    if (!selectedGame) return;
+    if (selectedGameId === null) return;
     let ignore = false;
-    getGameDetails(selectedGame.id)
+    getGameDetails(selectedGameId)
       .then((data) => {
         if (!ignore) {
           setDetails(data);
@@ -62,13 +78,13 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
       .catch(() => {
         if (!ignore) {
           setDetailsError({
-            id: selectedGame.id,
+            id: selectedGameId,
             message: 'This game\'s information could not be loaded. Close this panel and select the game again to retry.',
           });
         }
       });
     return () => { ignore = true; };
-  }, [selectedGame]);
+  }, [selectedGameId]);
 
   // Move focus into the panel when it opens, not every time the game changes.
   useEffect(() => {
@@ -78,7 +94,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
   // Every way of choosing a game (node click, search, similar games, scan)
   // goes through here. A node click leaves the viewport alone.
   const selectGame = useCallback((game: MapGame) => {
-    setSelectedGame(game);
+    setSelectedId(game.id);
   }, []);
 
   function selectAndLocate(game: MapGame) {
@@ -88,7 +104,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
 
   // SC 1: scan picks go through selectAndLocate. Choosing a game yourself,
   // closing the info panel or closing the Scan panel stops the scan.
-  const scan = useScan(map?.games ?? null, selectedGenre || null, selectAndLocate);
+  const scan = useScan(games, activeGenre || null, selectAndLocate);
 
   function chooseGame(game: MapGame) {
     scan.stop();
@@ -101,15 +117,25 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
   }
 
   function selectSimilar(summary: GameSummary) {
-    const game = map?.games.find((record) => record.id === summary.id);
+    const game = gameById.get(summary.id);
     if (game) chooseAndLocate(game);
   }
 
   function closeInfoPanel() {
     scan.stop();
-    setSelectedGame(null);
+    setSelectedId(null);
     setDetails(null);
     setDetailsError(null);
+    mapRef.current?.focus();
+  }
+
+  function showFullMap() {
+    steam.hide();
+    mapRef.current?.focus();
+  }
+
+  function clearLibrary() {
+    steam.clear();
     mapRef.current?.focus();
   }
 
@@ -129,17 +155,15 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
     setLoadAttempt((attempt) => attempt + 1);
   }
 
-  const games = map?.games ?? null;
   const matchingCount = useMemo(
-    () => games?.filter((game) => matchesGenre(game, selectedGenre)).length ?? 0,
-    [games, selectedGenre],
+    () => games?.filter((game) => matchesGenre(game, activeGenre)).length ?? 0,
+    [games, activeGenre],
   );
-  const genres = useMemo(
-    () => [...new Set((map?.games ?? []).flatMap((game) => game.genres))].sort(),
-    [map],
-  );
-  const visibleDetails = selectedGame && details?.id === selectedGame.id ? details : null;
-  const visibleError = selectedGame && detailsError?.id === selectedGame.id ? detailsError.message : '';
+  const visibleDetails = useMemo(() => {
+    if (selectedGameId === null || details?.id !== selectedGameId) return null;
+    return { ...details, similarGames: details.similarGames.filter((game) => gameById.has(game.id)) };
+  }, [details, selectedGameId, gameById]);
+  const visibleError = selectedGameId !== null && detailsError?.id === selectedGameId ? detailsError.message : '';
 
   return (
     <div className={`app-shell${infoPanelOpen ? ' has-info-panel' : ''}`}>
@@ -162,10 +186,10 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
           <GameMap
             ref={mapRef}
             games={games}
-            selectedId={selectedGame?.id ?? null}
+            selectedId={selectedGameId}
             similarGames={visibleDetails?.similarGames}
             obscuredRight={infoPanelOpen ? INFO_PANEL_SPACE : 0}
-            selectedGenre={selectedGenre}
+            selectedGenre={activeGenre}
             onSelectGame={chooseGame}
             onClickBackground={closeInfoPanel}
             themeMode={themeMode}
@@ -191,12 +215,25 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
         {map && games && games.length > 0 && (
           <>
             <p id="map-instructions" className="map-status" aria-live="polite">
-              {selectedGenre
-                ? `${matchingCount.toLocaleString()} of ${games.length.toLocaleString()} games · ${selectedGenre}`
+              {steam.games && 'My library · '}
+              {activeGenre
+                ? `${matchingCount.toLocaleString()} of ${games.length.toLocaleString()} games · ${activeGenre}`
                 : `${games.length.toLocaleString()} games`}
               {' · '}map {map.version}
+
               <span className="map-hint"> · Drag to pan, scroll to zoom, click a dot for details</span>
             </p>
+            {steam.games && (
+              <Button
+                variant="contained"
+                size="small"
+                disableElevation
+                className="library-back"
+                onClick={showFullMap}
+              >
+                Full map
+              </Button>
+            )}
             <MapControls
               onZoomIn={() => mapRef.current?.zoomIn()}
               onZoomOut={() => mapRef.current?.zoomOut()}
@@ -210,9 +247,13 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
             feature={activeFeature}
             games={games ?? []}
             genres={genres}
-            selectedGenre={selectedGenre}
+            selectedGenre={activeGenre}
             onGenreChange={setSelectedGenre}
             scan={scan}
+            steam={steam}
+            mapFailed={mapError !== ''}
+            onShowFullMap={showFullMap}
+            onClearLibrary={clearLibrary}
             onClose={closeFeature}
           />
         )}
