@@ -19,10 +19,10 @@ export interface GameMapHandle {
   resetView(): void;
   /**
    * Pan and zoom to a game, e.g. after a search (SB 1) or scan (SC 1).
-   * `obscuredRight` is the width in px covered by a panel on the right;
-   * the game is centred in the rest of the map.
+   * `obscured` gives the width in px covered by panels on each side; the
+   * game is centred in the strip between them.
    */
-  focusGame(id: number, obscuredRight?: number): void;
+  focusGame(id: number, obscured?: Partial<Obscured>): void;
   /** Move keyboard focus to the map. */
   focus(): void;
 }
@@ -35,7 +35,9 @@ interface GameMapProps {
    * line to each one and moves to show them all.
    */
   similarGames: GameSummary[] | undefined;
-  /** Width in px covered by a panel on the right; the map frames a web in the rest. */
+  /** Width in px covered by a panel on the left (feature panels). */
+  obscuredLeft: number;
+  /** Width in px covered by a panel on the right (game information). */
   obscuredRight: number;
   onSelectGame: (game: MapGame) => void;
   /** A click on empty map, as opposed to a drag. */
@@ -63,6 +65,7 @@ const WHEEL_ZOOM_RATE = 0.0015;
 const PINCH_ZOOM_RATE = 0.012;
 const WHEEL_LINE_ZOOM_RATE = 0.05; // wheels that scroll by lines, not pixels
 const KEY_PAN_STEP = 80;
+const MIN_VISIBLE_STRIP = 240; // px of map width kept clear when centring between panels
 const PAN_MARGIN = 120; // px of the map that must stay on screen (bounded pan)
 const ANIMATION_MS = 200;
 const CLICK_SLOP = 5; // px a press may move and still count as a click
@@ -101,6 +104,12 @@ function readPalette(element: Element): MapPalette {
   };
 }
 
+/** Width in px covered by floating panels on each side of the map. */
+export interface Obscured {
+  left: number;
+  right: number;
+}
+
 interface View {
   zoom: number;
   panX: number;
@@ -112,10 +121,16 @@ interface MapController {
   /** Zoom toward the mouse when it is over the map, else the centre. */
   zoomAtPointer(factor: number): void;
   fit(): void;
-  focusGame(id: number, obscuredRight: number): void;
-  setWeb(selectedId: number | null, similarGames: GameSummary[] | undefined, obscuredRight: number): void;
+  focusGame(id: number, obscured: Obscured): void;
+  setWeb(selectedId: number | null, similarGames: GameSummary[] | undefined, obscured: Obscured): void;
   setGenre(genre: string): void;
   render(): void;
+}
+
+/** A horizontal band of the canvas: `start` px from the left, `width` px wide. */
+interface Strip {
+  start: number;
+  width: number;
 }
 
 type Box = [left: number, top: number, right: number, bottom: number];
@@ -140,7 +155,7 @@ function hexToRgb(hex: string): [number, number, number] {
   return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
 }
 
-export default function GameMap({ games, selectedId, similarGames, obscuredRight, selectedGenre, onSelectGame, onClickBackground, themeMode, ref }: GameMapProps) {
+export default function GameMap({ games, selectedId, similarGames, obscuredLeft, obscuredRight, selectedGenre, onSelectGame, onClickBackground, themeMode, ref }: GameMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dotCanvasRef = useRef<HTMLCanvasElement>(null);
   const labelCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -221,33 +236,40 @@ export default function GameMap({ games, selectedId, similarGames, obscuredRight
       return Math.min(fitZoom * MAX_ZOOM_FACTOR, Math.max(fitZoom * MIN_ZOOM_FACTOR, zoom));
     }
 
-    function visibleWidth(obscuredRight: number) {
-      return Math.max(width - obscuredRight, width / 2);
+    // The part of the map no panel covers, as a horizontal strip. On a very
+    // narrow window, where that strip would be under MIN_VISIBLE_STRIP px
+    // wide, both panel widths shrink by the same ratio to keep it usable.
+    function visibleStrip({ left, right }: Obscured): Strip {
+      const maxCovered = width - Math.min(MIN_VISIBLE_STRIP, width / 2);
+      const covered = left + right;
+      const ratio = covered > maxCovered ? maxCovered / covered : 1;
+      const start = left * ratio;
+      return { start, width: width - start - right * ratio };
     }
 
-    // The view that fits a box of map coordinates into the left
-    // `availableWidth` px. `limitZoom` runs before the pan is worked out, so a
-    // limited zoom still centres the box.
+    // The view that fits a box of map coordinates into `strip`, centred in it.
+    // `limitZoom` runs before the pan is worked out, so a limited zoom still
+    // centres the box.
     function viewForBox(
       left: number, top: number, right: number, bottom: number,
-      availableWidth: number, padding: number, limitZoom = (zoom: number) => zoom,
+      strip: Strip, padding: number, limitZoom = (zoom: number) => zoom,
     ): View {
       const zoom = limitZoom(Math.max(
         Math.min(
-          (availableWidth - 2 * padding) / Math.max(right - left, 1e-6),
+          (strip.width - 2 * padding) / Math.max(right - left, 1e-6),
           (height - 2 * padding) / Math.max(bottom - top, 1e-6),
         ),
         1e-6,
       ));
       return {
         zoom,
-        panX: availableWidth / 2 - ((left + right) / 2) * zoom,
+        panX: strip.start + strip.width / 2 - ((left + right) / 2) * zoom,
         panY: height / 2 - ((top + bottom) / 2) * zoom,
       };
     }
 
     function fitView(): View {
-      return viewForBox(minX, minY, maxX, maxY, width, FIT_PADDING);
+      return viewForBox(minX, minY, maxX, maxY, { start: 0, width }, FIT_PADDING);
     }
 
     // Zoom limits, and at least PAN_MARGIN px of the map on screen (bounded pan, GM 2).
@@ -687,17 +709,18 @@ export default function GameMap({ games, selectedId, similarGames, obscuredRight
         takeControl();
         animateTo(fitView());
       },
-      focusGame(id, obscuredRight) {
+      focusGame(id, obscured) {
         const d = drawIndexById.get(id);
         if (d === undefined) return;
         const zoom = clampZoom(Math.max(view.zoom, fitZoom * FOCUS_ZOOM_FACTOR));
+        const strip = visibleStrip(obscured);
         animateTo({
           zoom,
-          panX: visibleWidth(obscuredRight) / 2 - data.xs[d] * zoom,
+          panX: strip.start + strip.width / 2 - data.xs[d] * zoom,
           panY: height / 2 - data.ys[d] * zoom,
         }, GLIDE_MS, easeInOut);
       },
-      setWeb(selectedId, similarGames, obscuredRight) {
+      setWeb(selectedId, similarGames, obscured) {
         if (selectedId !== trackedSelection) {
           trackedSelection = selectedId;
           movesAtSelection = userMoves;
@@ -720,12 +743,16 @@ export default function GameMap({ games, selectedId, similarGames, obscuredRight
 
         web = { source, targets, startedAt: performance.now(), fadingSince: null };
         if (userMoves !== movesAtSelection) return;
-        const xs = [source, ...targets].map((d) => data.xs[d]);
-        const ys = [source, ...targets].map((d) => data.ys[d]);
+        // Frame a box centred on the selected game, wide enough to reach its
+        // farthest similar game on each axis, so the game stays in the middle
+        // of the visible map instead of wherever it falls in its web.
+        const cx = data.xs[source], cy = data.ys[source];
+        const reachX = Math.max(...targets.map((d) => Math.abs(data.xs[d] - cx)));
+        const reachY = Math.max(...targets.map((d) => Math.abs(data.ys[d] - cy)));
         animateTo(
           viewForBox(
-            Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys),
-            visibleWidth(obscuredRight), WEB_PADDING, clampZoom,
+            cx - reachX, cy - reachY, cx + reachX, cy + reachY,
+            visibleStrip(obscured), WEB_PADDING, clampZoom,
           ),
           GLIDE_MS,
           easeInOut,
@@ -760,9 +787,9 @@ export default function GameMap({ games, selectedId, similarGames, obscuredRight
   // game's similar games arrive.
   useEffect(() => {
     selectedIdRef.current = selectedId;
-    controllerRef.current?.setWeb(selectedId, similarGames, obscuredRight);
+    controllerRef.current?.setWeb(selectedId, similarGames, { left: obscuredLeft, right: obscuredRight });
     controllerRef.current?.render();
-  }, [games, selectedId, similarGames, obscuredRight]);
+  }, [games, selectedId, similarGames, obscuredLeft, obscuredRight]);
 
   useEffect(() => {
     controllerRef.current?.setGenre(selectedGenre);
@@ -793,8 +820,8 @@ export default function GameMap({ games, selectedId, similarGames, obscuredRight
       resetView() {
         controllerRef.current?.fit();
       },
-      focusGame(id, obscuredRight = 0) {
-        controllerRef.current?.focusGame(id, obscuredRight);
+      focusGame(id, obscured) {
+        controllerRef.current?.focusGame(id, { left: obscured?.left ?? 0, right: obscured?.right ?? 0 });
       },
       focus() {
         containerRef.current?.focus();

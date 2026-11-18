@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MapGame } from '../services/gameService';
+import { matchesGenre } from './genreFilter';
 
 /** SC 1: time between scan picks. */
 export const SCAN_INTERVAL_MS = 5000;
 
 export interface ScanState {
   running: boolean;
-  /** The genre filter the scan follows, or null for every game. */
-  genre: string | null;
+  /** The genre filter the scan follows; '' means every game (GV 1). */
+  genre: string;
   /** Games the scan can pick from with the current genre. */
   poolSize: number;
   /** The game the scan picked last, or null before the first pick. */
@@ -27,7 +28,7 @@ export interface ScanState {
  */
 export function useScan(
   games: MapGame[] | null,
-  genre: string | null,
+  genre: string,
   onPick: (game: MapGame) => void,
 ): ScanState {
   const [running, setRunning] = useState(false);
@@ -39,8 +40,9 @@ export function useScan(
     onPickRef.current = onPick;
   }, [onPick]);
 
+  // The same rule the map uses to fade games, so scan never lands on a faded one.
   const pool = useMemo(
-    () => (genre ? (games ?? []).filter((game) => game.genres.includes(genre)) : games ?? []),
+    () => (games ?? []).filter((game) => matchesGenre(game, genre)),
     [games, genre],
   );
 
@@ -56,6 +58,23 @@ export function useScan(
     setStep((value) => value + 1);
     onPickRef.current(game);
   }, [pool, current]);
+
+  // If the genre changes mid-scan, pick from the new genre at once instead of
+  // staying up to 5 s on a game that is now faded out.
+  const pickNextRef = useRef(pickNext);
+  useEffect(() => {
+    pickNextRef.current = pickNext;
+  }, [pickNext]);
+  const runningRef = useRef(running);
+  useEffect(() => {
+    runningRef.current = running;
+  }, [running]);
+  const lastGenre = useRef(genre);
+  useEffect(() => {
+    if (lastGenre.current === genre) return;
+    lastGenre.current = genre;
+    if (runningRef.current) pickNextRef.current();
+  }, [genre]);
 
   // One timeout per pick: a new pick (step) restarts the 5 s wait.
   useEffect(() => {

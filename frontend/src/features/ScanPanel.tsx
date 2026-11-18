@@ -53,9 +53,6 @@ export default function ScanPanel({ scan, onClose }: ScanPanelProps) {
           {!scan.running && scan.current && <>Stopped on <strong>{scan.current.title}</strong></>}
         </p>
       </div>
-      <p className="planned-note">
-        The genre filter (GV 1) is not available yet, so Scan picks from every game for now.
-      </p>
     </FeaturePanel>
   );
 }
