@@ -7,6 +7,7 @@ import MapControls from './components/map/MapControls';
 import TopToolbar from './components/toolbar/TopToolbar';
 import FeaturePanelHost from './features/FeaturePanelHost';
 import { featureButtonId, type FeatureId } from './features/features';
+import { LEAVE_LABEL, type LibraryView } from './features/libraryView';
 import { matchesGenre } from './features/genreFilter';
 import { useScan } from './features/useScan';
 import { useSteamLibrary } from './features/useSteamLibrary';
@@ -38,6 +39,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
   const closeButton = useRef<HTMLButtonElement>(null);
 
   const steam = useSteamLibrary(map);
+  const libraryView: LibraryView = switching ? 'switching' : steam.scene;
   const games = useMemo(() => {
     if (steam.scene !== 'library' || steam.overlay?.kind !== 'laidOut') return map?.games ?? null;
     const byId = new Map((map?.games ?? []).map((game) => [game.id, game]));
@@ -132,13 +134,9 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
     mapRef.current?.focus();
   }
 
-  function showFullMap() {
-    steam.hide();
-    mapRef.current?.focus();
-  }
-
-  function skipTransition() {
-    mapRef.current?.skipTransition();
+  function leaveLibraryView() {
+    if (libraryView === 'switching') mapRef.current?.skipTransition();
+    else steam.hide();
     mapRef.current?.focus();
   }
 
@@ -235,15 +233,15 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
 
               <span className="map-hint"> · Drag to pan, scroll to zoom, click a dot for details</span>
             </p>
-            {(steam.scene === 'library' || switching) && (
+            {libraryView !== 'full' && (
               <Button
                 variant="contained"
                 size="small"
                 disableElevation
                 className="library-back"
-                onClick={switching ? skipTransition : showFullMap}
+                onClick={leaveLibraryView}
               >
-                {switching ? 'Skip animation' : 'Full map'}
+                {LEAVE_LABEL[libraryView]}
               </Button>
             )}
             <MapControls
@@ -264,9 +262,8 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
             scan={scan}
             steam={steam}
             mapFailed={mapError !== ''}
-            switching={switching}
-            onSkipTransition={skipTransition}
-            onShowFullMap={showFullMap}
+            libraryView={libraryView}
+            onLeaveLibraryView={leaveLibraryView}
             onClearLibrary={clearLibrary}
             onClose={closeFeature}
           />

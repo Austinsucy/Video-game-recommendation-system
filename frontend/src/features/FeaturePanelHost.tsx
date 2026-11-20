@@ -1,5 +1,6 @@
 import type { MapGame } from '../services/gameService';
 import type { FeatureId } from './features';
+import type { LibraryView } from './libraryView';
 import GenresPanel from './GenresPanel';
 import HelpPanel from './HelpPanel';
 import LegendPanel from './LegendPanel';
@@ -18,9 +19,8 @@ interface FeaturePanelHostProps {
   scan: ScanState;
   steam: SteamLibraryState;
   mapFailed: boolean;
-  switching: boolean;
-  onSkipTransition: () => void;
-  onShowFullMap: () => void;
+  libraryView: LibraryView;
+  onLeaveLibraryView: () => void;
   onClearLibrary: () => void;
   onClose: () => void;
   selectedGenre: string;
@@ -35,9 +35,8 @@ export default function FeaturePanelHost({
   scan,
   steam,
   mapFailed,
-  switching,
-  onSkipTransition,
-  onShowFullMap,
+  libraryView,
+  onLeaveLibraryView,
   onClearLibrary,
   onClose,
   selectedGenre,
@@ -71,9 +70,8 @@ export default function FeaturePanelHost({
         <SteamLibraryPanel
           steam={steam}
           mapFailed={mapFailed}
-          switching={switching}
-          onSkipTransition={onSkipTransition}
-          onShowFullMap={onShowFullMap}
+          libraryView={libraryView}
+          onLeaveLibraryView={onLeaveLibraryView}
           onClear={onClearLibrary}
           onClose={onClose}
         />

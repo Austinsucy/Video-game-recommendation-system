@@ -4,14 +4,14 @@ import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import { useState, type FormEvent } from 'react';
 import FeaturePanel from './FeaturePanel';
+import { LEAVE_LABEL, type LibraryView } from './libraryView';
 import type { SteamLibraryState } from './useSteamLibrary';
 
 interface SteamLibraryPanelProps {
   steam: SteamLibraryState;
   mapFailed: boolean;
-  switching: boolean;
-  onSkipTransition: () => void;
-  onShowFullMap: () => void;
+  libraryView: LibraryView;
+  onLeaveLibraryView: () => void;
   onClear: () => void;
   onClose: () => void;
 }
@@ -19,15 +19,13 @@ interface SteamLibraryPanelProps {
 export default function SteamLibraryPanel({
   steam,
   mapFailed,
-  switching,
-  onSkipTransition,
-  onShowFullMap,
+  libraryView,
+  onLeaveLibraryView,
   onClear,
   onClose,
 }: SteamLibraryPanelProps) {
   const [steamId, setSteamId] = useState('');
   const { counts, busy, mapReady } = steam;
-  const showing = steam.scene === 'library';
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -85,21 +83,19 @@ export default function SteamLibraryPanel({
               ` Your ${steam.savedCount.toLocaleString()} most played games are shown.`}
           </p>
           <div className="panel-actions">
-            {switching ? (
-              <Button size="small" onClick={onSkipTransition}>Skip animation</Button>
-            ) : showing ? (
-              <Button size="small" onClick={onShowFullMap}>Full map</Button>
-            ) : (
+            {libraryView === 'full' ? (
               <Button size="small" variant="outlined" disabled={busy !== null || !mapReady} onClick={steam.show}>
                 Show my library
               </Button>
+            ) : (
+              <Button size="small" onClick={onLeaveLibraryView}>{LEAVE_LABEL[libraryView]}</Button>
             )}
             <Button size="small" onClick={onClear}>Clear saved library</Button>
           </div>
           <FormControlLabel
             className="panel-switch"
             label="Highlight my games"
-            disabled={showing}
+            disabled={steam.scene === 'library'}
             control={(
               <Switch
                 size="small"
