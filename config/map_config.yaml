@@ -338,7 +338,7 @@ personal_map:
   max_games: 1000              # most-played on-map games kept; not yet timed against the UDR 10 s target. At most 1100, the collision-separation limit
   tsne_min_games: 50           # smaller libraries use PCA; t-SNE needs several times its perplexity
   steam_timeout_seconds: 10    # REL 6: total time for one whole Steam import, not per call
-  layout_threads: 4            # OpenMP threads for each layout request
+  layout_threads: 4            # threads for each layout request, in every thread pool (OpenMP and BLAS)
   max_concurrent_layouts: 2    # layouts running at once; more get a "busy" answer at once
   max_concurrent_imports: 4    # Steam imports running at once; more get a "busy" answer at once
 

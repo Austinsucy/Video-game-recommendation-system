@@ -199,7 +199,7 @@ Then open http://localhost:8000/games/58 to check it (the interactive docs are a
 
 `POST /library/steam` takes `{"steamId": "..."}` (a SteamID64, a vanity name, or a profile link) and answers `{"games": [{"gameId": 1, "minutes": 30}], "counts": {...}}`. `games` holds the on-map games, at most the most-played `max_games`, sorted by `gameId`, and `minutes` is Steam's `playtime_forever`. `POST /library/map` takes `{"gameIds": [...]}` and answers `{"mapVersion": "...", "positions": [{"gameId": 1, "x": 0.0, "y": 0.0}]}`.
 
-The tunable values (games kept per map, the size where t-SNE replaces PCA, the total Steam timeout, the OpenMP thread count for each layout, and how many layouts and Steam imports may run at once) are in the `personal_map` section of `config/map_config.yaml`. When the server is already running that many, a further request is answered "busy" at once.
+The tunable values (games kept per map, the size where t-SNE replaces PCA, the total Steam timeout, the thread count for each layout, and how many layouts and Steam imports may run at once) are in the `personal_map` section of `config/map_config.yaml`. When the server is already running that many, a further request is answered "busy" at once.
 
 ### 5. Change the map (pipeline)
 

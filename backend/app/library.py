@@ -329,7 +329,7 @@ def lay_out_library(game_ids: Sequence[int], session: Session, settings: Library
     if len(wanted) > settings.max_games:
         raise LibraryError(ErrorKind.LIBRARY_TOO_LARGE)
     version, dataset_hash = _active_map(session)
-    with _slot(_layout_slots), threadpool_limits(limits=settings.layout_threads, user_api="openmp"):
+    with _slot(_layout_slots), threadpool_limits(limits=settings.layout_threads):
         return _lay_out(wanted, version, dataset_hash, settings)
 
 

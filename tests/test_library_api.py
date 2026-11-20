@@ -548,12 +548,12 @@ def test_a_spent_deadline_makes_no_steam_call(steam):
     assert steam.requests == []
 
 
-def test_a_layout_runs_with_the_configured_openmp_thread_count(client, settings, monkeypatch):
+def test_a_layout_caps_every_thread_pool_at_the_configured_count(client, settings, monkeypatch):
     seen = []
     real = library.layout_subset
 
     def record(*args, **kwargs):
-        seen.append({i["num_threads"] for i in threadpool_info() if i["user_api"] == "openmp"})
+        seen.append({i["num_threads"] for i in threadpool_info()})
         return real(*args, **kwargs)
 
     monkeypatch.setattr(library, "layout_subset", record)
