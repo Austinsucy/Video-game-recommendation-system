@@ -4,19 +4,24 @@ import type { MapGame } from '../../services/gameService';
 // popularity is the Steam review count; -1 or null means unknown and counts as 0.
 //   t = (log(1 + reviews) / log(1 + most reviews)) ^ 2.5
 // The power keeps most games small so only the best known stand out.
-const POPULARITY_EXPONENT = 2.5;
+const SCORE_EXPONENT = 2.5;
 // The lab's size scale is 3; 2.5 draws dots and labels a little smaller.
 const SIZE_BOOST = 2.5;
 const LARGE_MAP_FACTOR = 1.8; // the lab enlarges dots on maps over 5,000 games
 
-/** Popularity from 0 (no reviews) to 1 (most reviewed game). */
-export function popularityScores(games: MapGame[]): Float32Array {
-  const logs = games.map((game) => Math.log1p(Math.max(0, game.popularity ?? 0)));
+/** A score from 0 (a count of zero) to 1 (the largest count) for each count. */
+export function logScores(counts: number[]): Float32Array {
+  const logs = counts.map((count) => Math.log1p(Math.max(0, count)));
   const maxLog = logs.reduce((max, value) => Math.max(max, value), 0) || 1;
-  return Float32Array.from(logs, (value) => (value / maxLog) ** POPULARITY_EXPONENT);
+  return Float32Array.from(logs, (value) => (value / maxLog) ** SCORE_EXPONENT);
 }
 
-/** Dot radius multiplier for a popularity score. */
+/** Popularity from 0 (no reviews) to 1 (most reviewed game). */
+export function popularityScores(games: MapGame[]): Float32Array {
+  return logScores(games.map((game) => game.popularity ?? 0));
+}
+
+/** Dot radius multiplier for a score from 0 to 1. */
 export function dotScale(t: number, gameCount: number): number {
   return (0.35 + SIZE_BOOST * 2.5 * t) * (gameCount > 5000 ? LARGE_MAP_FACTOR : 1);
 }
@@ -31,7 +36,7 @@ export function baseRadius(relativeZoom: number, gameCount: number): number {
     : Math.min(5, 2.6 * Math.cbrt(relativeZoom));
 }
 
-/** Label font size in px for a popularity score. */
+/** Label font size in px for a score from 0 to 1. */
 export function labelSize(t: number): number {
   return Math.round(10 + SIZE_BOOST * 4.5 * t);
 }
