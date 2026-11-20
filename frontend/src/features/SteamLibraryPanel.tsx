@@ -1,4 +1,6 @@
 import Button from '@mui/material/Button';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import { useState, type FormEvent } from 'react';
 import FeaturePanel from './FeaturePanel';
@@ -7,6 +9,8 @@ import type { SteamLibraryState } from './useSteamLibrary';
 interface SteamLibraryPanelProps {
   steam: SteamLibraryState;
   mapFailed: boolean;
+  switching: boolean;
+  onSkipTransition: () => void;
   onShowFullMap: () => void;
   onClear: () => void;
   onClose: () => void;
@@ -15,6 +19,8 @@ interface SteamLibraryPanelProps {
 export default function SteamLibraryPanel({
   steam,
   mapFailed,
+  switching,
+  onSkipTransition,
   onShowFullMap,
   onClear,
   onClose,
@@ -79,7 +85,9 @@ export default function SteamLibraryPanel({
               ` Your ${steam.savedCount.toLocaleString()} most played games are shown.`}
           </p>
           <div className="panel-actions">
-            {showing ? (
+            {switching ? (
+              <Button size="small" onClick={onSkipTransition}>Skip animation</Button>
+            ) : showing ? (
               <Button size="small" onClick={onShowFullMap}>Full map</Button>
             ) : (
               <Button size="small" variant="outlined" disabled={busy !== null || !mapReady} onClick={steam.show}>
@@ -88,6 +96,18 @@ export default function SteamLibraryPanel({
             )}
             <Button size="small" onClick={onClear}>Clear saved library</Button>
           </div>
+          <FormControlLabel
+            className="panel-switch"
+            label="Highlight my games"
+            disabled={showing}
+            control={(
+              <Switch
+                size="small"
+                checked={steam.highlight}
+                onChange={(event) => steam.setHighlight(event.target.checked)}
+              />
+            )}
+          />
           <p className="planned-note">
             Your library is saved in this browser only. Your Steam ID is not saved.
           </p>

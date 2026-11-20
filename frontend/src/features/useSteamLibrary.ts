@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { LibraryOverlay, LibrarySpot } from '../components/map/dotModel';
+import { logScores, popularityScores } from '../components/map/mapScale';
 import type { MapData, MapGame } from '../services/gameService';
 import {
   importSteamLibrary,
@@ -15,7 +17,13 @@ const STALE_MAP_MESSAGE = 'The map has been updated. Reload the page, then try a
 const UNEXPECTED_MESSAGE = 'Something went wrong while loading your library. Try again.';
 
 export interface SteamLibraryState {
+  /** The saved library as the map draws it over the full map, or null with nothing saved. */
+  overlay: LibraryOverlay | null;
+  /** The library's games at their "My library" positions while that map is on screen, else null. */
   games: MapGame[] | null;
+  /** Whether the full map picks out the library's games. */
+  highlight: boolean;
+  setHighlight(on: boolean): void;
   mapReady: boolean;
   counts: LibraryCounts | null;
   savedCount: number;
@@ -27,31 +35,40 @@ export interface SteamLibraryState {
   clear(): void;
 }
 
-/** Each game is the MapGame from map.db with x and y replaced by the layout's. */
+interface LaidOutLibrary {
+  games: MapGame[];
+  spots: Map<number, LibrarySpot>;
+}
+
 function layOutOnMap(
   map: MapData | null,
   library: SavedLibrary,
   layout: LibraryLayout | null,
-): MapGame[] | null {
+): LaidOutLibrary | null {
   if (!map || !layout || layout.mapVersion !== map.version) return null;
   if (layout.positions.length === 0 || layout.positions.length !== library.games.length) return null;
   const byId = new Map(map.games.map((game) => [game.id, game]));
-  const inLibrary = new Set(library.games.map((game) => game.gameId));
-  const placed = new Set<number>();
+  const minutesById = new Map(library.games.map((game) => [game.gameId, game.minutes]));
   const games: MapGame[] = [];
+  const minutes: number[] = [];
   for (const { gameId, x, y } of layout.positions) {
     const game = byId.get(gameId);
-    if (!game || !inLibrary.has(gameId)) return null;
-    placed.add(gameId);
+    const played = minutesById.get(gameId);
+    if (!game || played === undefined) return null;
     games.push({ ...game, x, y });
+    minutes.push(played);
   }
-  return placed.size === games.length ? games : null;
+  const hasPlaytime = minutes.some((played) => played > 0);
+  const sizes = hasPlaytime ? logScores(minutes) : popularityScores(games);
+  const spots = new Map(games.map((game, i) => [game.id, { x: game.x, y: game.y, size: sizes[i] }]));
+  return spots.size === games.length ? { games, spots } : null;
 }
 
 /** SI 1: the Steam library and its "My library" map, kept apart from the full map. */
 export function useSteamLibrary(map: MapData | null): SteamLibraryState {
   const [stored, setStored] = useState<StoredLibrary | null>(() => libraryStore.read());
   const [showing, setShowing] = useState(false);
+  const [highlight, setHighlight] = useState(false);
   const [busy, setBusy] = useState<SteamLibraryState['busy']>(null);
   const [error, setError] = useState('');
   const latest = useRef(0);
@@ -61,10 +78,15 @@ export function useSteamLibrary(map: MapData | null): SteamLibraryState {
     mapRef.current = map;
   }, [map]);
 
-  const games = useMemo(
-    () => (showing && stored ? layOutOnMap(map, stored.library, stored.layout) : null),
-    [map, stored, showing],
+  const laidOut = useMemo(
+    () => (stored ? layOutOnMap(map, stored.library, stored.layout) : null),
+    [map, stored],
   );
+  const overlay = useMemo<LibraryOverlay | null>(() => {
+    if (!map || !stored) return null;
+    if (laidOut) return { kind: 'laidOut', spots: laidOut.spots };
+    return { kind: 'members', ids: new Set(stored.library.games.map((game) => game.gameId)) };
+  }, [map, stored, laidOut]);
 
   /** Starts a request and returns a check that turns false once something newer began. */
   const begin = useCallback((kind: 'steam' | 'layout') => {
@@ -153,11 +175,15 @@ export function useSteamLibrary(map: MapData | null): SteamLibraryState {
     hide();
     libraryStore.clear();
     setStored(null);
+    setHighlight(false);
     setError('');
   }, [hide]);
 
   return {
-    games,
+    overlay,
+    games: showing ? laidOut?.games ?? null : null,
+    highlight,
+    setHighlight,
     mapReady: map !== null,
     counts: stored?.library.counts ?? null,
     savedCount: stored?.library.games.length ?? 0,

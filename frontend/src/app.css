@@ -258,6 +258,8 @@
 .panel-status:empty { display: none; }
 .panel-status strong { font-weight: 600; }
 .panel-note { color: var(--text-muted); }
+.panel-switch.MuiFormControlLabel-root { margin: 0; gap: 8px; }
+.panel-switch .MuiFormControlLabel-label { font-size: 13px; }
 
 .weight-list { list-style: none; margin: 0; padding: 0; }
 .weight-list li { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 10px; }

@@ -18,6 +18,8 @@ interface FeaturePanelHostProps {
   scan: ScanState;
   steam: SteamLibraryState;
   mapFailed: boolean;
+  switching: boolean;
+  onSkipTransition: () => void;
   onShowFullMap: () => void;
   onClearLibrary: () => void;
   onClose: () => void;
@@ -33,6 +35,8 @@ export default function FeaturePanelHost({
   scan,
   steam,
   mapFailed,
+  switching,
+  onSkipTransition,
   onShowFullMap,
   onClearLibrary,
   onClose,
@@ -67,6 +71,8 @@ export default function FeaturePanelHost({
         <SteamLibraryPanel
           steam={steam}
           mapFailed={mapFailed}
+          switching={switching}
+          onSkipTransition={onSkipTransition}
           onShowFullMap={onShowFullMap}
           onClear={onClearLibrary}
           onClose={onClose}

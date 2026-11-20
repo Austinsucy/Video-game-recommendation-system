@@ -33,11 +33,10 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
   const [detailsError, setDetailsError] = useState<{ id: number; message: string } | null>(null);
   const [activeFeature, setActiveFeature] = useState<FeatureId | null>(null);
   const [selectedGenre, setSelectedGenre] = useState('');
+  const [switching, setSwitching] = useState(false);
   const mapRef = useRef<GameMapHandle>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
 
-  // The map on screen: the personal library map or the full map. Everything
-  // below reads this, never map.games.
   const steam = useSteamLibrary(map);
   const games = steam.games ?? map?.games ?? null;
   const gameById = useMemo(() => new Map((games ?? []).map((game) => [game.id, game])), [games]);
@@ -134,6 +133,11 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
     mapRef.current?.focus();
   }
 
+  function skipTransition() {
+    mapRef.current?.skipTransition();
+    mapRef.current?.focus();
+  }
+
   function clearLibrary() {
     steam.clear();
     mapRef.current?.focus();
@@ -182,10 +186,14 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
           if (event.key === 'Escape' && infoPanelOpen) closeInfoPanel();
         }}
       >
-        {games && games.length > 0 && (
+        {map && map.games.length > 0 && (
           <GameMap
             ref={mapRef}
-            games={games}
+            games={map.games}
+            library={steam.overlay}
+            scene={steam.games ? 'library' : 'full'}
+            highlightLibrary={steam.highlight}
+            onTransitionChange={setSwitching}
             selectedId={selectedGameId}
             similarGames={visibleDetails?.similarGames}
             obscuredRight={infoPanelOpen ? INFO_PANEL_SPACE : 0}
@@ -223,15 +231,15 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
 
               <span className="map-hint"> · Drag to pan, scroll to zoom, click a dot for details</span>
             </p>
-            {steam.games && (
+            {(steam.games || switching) && (
               <Button
                 variant="contained"
                 size="small"
                 disableElevation
                 className="library-back"
-                onClick={showFullMap}
+                onClick={switching ? skipTransition : showFullMap}
               >
-                Full map
+                {switching ? 'Skip animation' : 'Full map'}
               </Button>
             )}
             <MapControls
@@ -252,6 +260,8 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
             scan={scan}
             steam={steam}
             mapFailed={mapError !== ''}
+            switching={switching}
+            onSkipTransition={skipTransition}
             onShowFullMap={showFullMap}
             onClearLibrary={clearLibrary}
             onClose={closeFeature}
