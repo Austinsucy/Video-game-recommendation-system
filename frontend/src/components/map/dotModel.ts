@@ -1,25 +1,41 @@
 import type { MapGame } from '../../services/gameService';
 import type { DotData } from './dotLayer';
 import { hexToRgb } from './mapPalette';
-import { dotScale, PointGrid, popularityScores } from './mapScale';
+import { dotScale, logScores, PointGrid, popularityScores } from './mapScale';
 import type { Box } from './mapView';
 
-/** Where one library game sits on the "My library" map and how large it is drawn. */
+/** Where one library game sits on the "My library" map. */
 export interface LibrarySpot {
   x: number;
   y: number;
-  /** 0 to 1: minutes played, or popularity when Steam reports no playtime (see mapScale.logScores). */
-  size: number;
 }
 
 /**
  * A saved Steam library as the map draws it over the published games (SI 1).
  * 'members' only knows which games are in the library, which is enough to
- * highlight them. 'laidOut' also places each one on the "My library" map.
+ * highlight them. 'laidOut' also places each one on the "My library" map and
+ * has the minutes played, which size the dots there.
  */
 export type LibraryOverlay =
   | { kind: 'members'; ids: ReadonlySet<number> }
-  | { kind: 'laidOut'; spots: ReadonlyMap<number, LibrarySpot> };
+  | {
+    kind: 'laidOut';
+    positions: ReadonlyMap<number, LibrarySpot>;
+    minutes: ReadonlyMap<number, number>;
+  };
+
+/**
+ * The 0 to 1 size score of each library game by index into `games`: minutes
+ * played, or popularity among the library's games when none has playtime.
+ * Never a mix of the two, since their scales differ.
+ */
+function librarySizes(games: MapGame[], members: number[], minutes: ReadonlyMap<number, number>): Float32Array {
+  const played = members.map((g) => minutes.get(games[g].id) ?? 0);
+  const scores = played.some((m) => m > 0) ? logScores(played) : popularityScores(members.map((g) => games[g]));
+  const byIndex = new Float32Array(games.length);
+  members.forEach((g, i) => { byIndex[g] = scores[i]; });
+  return byIndex;
+}
 
 /** One scene's positions and sizes, for everything that reads where a game is. */
 export interface SceneGeometry {
@@ -89,16 +105,16 @@ function sceneGeometry(
 export function buildDotModel(games: MapGame[], library: LibraryOverlay | null): DotModel {
   const n = games.length;
   const popularity = popularityScores(games);
-  const spots = library?.kind === 'laidOut' ? library.spots : null;
-  const memberIds = library?.kind === 'members' ? library.ids : spots;
+  const positions = library?.kind === 'laidOut' ? library.positions : null;
+  const memberIds = library?.kind === 'members' ? library.ids : positions;
 
   const byPopularity = (a: number, b: number) => popularity[a] - popularity[b] || games[b].id - games[a].id;
   const others: number[] = [];
   const members: number[] = [];
   for (let g = 0; g < n; g++) (memberIds?.has(games[g].id) ? members : others).push(g);
   others.sort(byPopularity);
-  const librarySize = (g: number) => spots?.get(games[g].id)?.size ?? popularity[g];
-  members.sort((a, b) => librarySize(a) - librarySize(b) || byPopularity(a, b));
+  const librarySize = library?.kind === 'laidOut' ? librarySizes(games, members, library.minutes) : popularity;
+  members.sort((a, b) => librarySize[a] - librarySize[b] || byPopularity(a, b));
   const order = [...others, ...members];
   const memberStart = others.length;
 
@@ -119,15 +135,15 @@ export function buildDotModel(games: MapGame[], library: LibraryOverlay | null):
   const drawIndexById = new Map<number, number>();
   order.forEach((g, d) => {
     const game = games[g];
-    const spot = spots?.get(game.id);
+    const spot = positions?.get(game.id);
     data.xs[d] = game.x;
     data.ys[d] = game.y;
     sizes[d] = popularity[g];
     data.scales[d] = dotScale(popularity[g], n);
     data.xs2[d] = spot?.x ?? game.x;
     data.ys2[d] = spot?.y ?? game.y;
-    sizes2[d] = spot?.size ?? popularity[g];
-    data.scales2[d] = spot ? dotScale(spot.size, members.length) : data.scales[d];
+    sizes2[d] = spot ? librarySize[g] : popularity[g];
+    data.scales2[d] = spot ? dotScale(librarySize[g], members.length) : data.scales[d];
     data.colors.set(hexToRgb(game.clusterColor), d * 3);
     hexColors.push(game.clusterColor);
     drawIndexById.set(game.id, d);
@@ -144,7 +160,7 @@ export function buildDotModel(games: MapGame[], library: LibraryOverlay | null):
     gameAt,
     drawIndexById,
     full: sceneGeometry(data.xs, data.ys, data.scales, sizes, byFullSize, 0),
-    library: spots && members.length > 0
+    library: positions && members.length > 0
       ? {
         ...sceneGeometry(data.xs2, data.ys2, data.scales2, sizes2, byLibrarySize, memberStart),
         home: boundsOf(data.xs, data.ys, memberStart),

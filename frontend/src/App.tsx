@@ -38,7 +38,11 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
   const closeButton = useRef<HTMLButtonElement>(null);
 
   const steam = useSteamLibrary(map);
-  const games = steam.games ?? map?.games ?? null;
+  const games = useMemo(() => {
+    if (steam.scene !== 'library' || steam.overlay?.kind !== 'laidOut') return map?.games ?? null;
+    const byId = new Map((map?.games ?? []).map((game) => [game.id, game]));
+    return [...steam.overlay.positions.keys()].flatMap((id) => byId.get(id) ?? []);
+  }, [map, steam.scene, steam.overlay]);
   const gameById = useMemo(() => new Map((games ?? []).map((game) => [game.id, game])), [games]);
   if (selectedId !== null && games && !gameById.has(selectedId)) setSelectedId(null);
   const selectedGame = selectedId === null ? null : gameById.get(selectedId) ?? null;
@@ -191,7 +195,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
             ref={mapRef}
             games={map.games}
             library={steam.overlay}
-            scene={steam.games ? 'library' : 'full'}
+            scene={steam.scene}
             highlightLibrary={steam.highlight}
             onTransitionChange={setSwitching}
             selectedId={selectedGameId}
@@ -223,7 +227,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
         {map && games && games.length > 0 && (
           <>
             <p id="map-instructions" className="map-status" aria-live="polite">
-              {steam.games && 'My library · '}
+              {steam.scene === 'library' && 'My library · '}
               {activeGenre
                 ? `${matchingCount.toLocaleString()} of ${games.length.toLocaleString()} games · ${activeGenre}`
                 : `${games.length.toLocaleString()} games`}
@@ -231,7 +235,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
 
               <span className="map-hint"> · Drag to pan, scroll to zoom, click a dot for details</span>
             </p>
-            {(steam.games || switching) && (
+            {(steam.scene === 'library' || switching) && (
               <Button
                 variant="contained"
                 size="small"

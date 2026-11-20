@@ -27,7 +27,7 @@ export default function SteamLibraryPanel({
 }: SteamLibraryPanelProps) {
   const [steamId, setSteamId] = useState('');
   const { counts, busy, mapReady } = steam;
-  const showing = steam.games !== null;
+  const showing = steam.scene === 'library';
 
   function submit(event: FormEvent) {
     event.preventDefault();
