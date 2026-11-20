@@ -153,7 +153,7 @@ def steam_library(
     imported = import_library(body.steam_id, session, steam, settings)
     match = imported.match
     return SteamLibraryResponse(
-        games=[LibraryGame(game_id=g, minutes=m) for g, m in imported.games],
+        games=[LibraryGame(game_id=g.game_id, minutes=g.minutes) for g in imported.games],
         counts=LibraryCounts(
             owned=match.owned,
             on_map=len(match.on_map),

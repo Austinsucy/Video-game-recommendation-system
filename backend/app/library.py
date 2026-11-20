@@ -281,6 +281,12 @@ def steam_client() -> Iterator[SteamClient]:
 
 
 @dataclass(frozen=True)
+class OwnedGame:
+    game_id: int
+    minutes: int
+
+
+@dataclass(frozen=True)
 class LibraryMatch:
     on_map: Mapping[int, int]
     off_map: frozenset[int]
@@ -290,16 +296,16 @@ class LibraryMatch:
     def owned(self) -> int:
         return len(self.on_map) + len(self.off_map) + len(self.not_in_dataset)
 
-    def most_played(self, limit: int) -> tuple[tuple[int, int], ...]:
-        """At most `limit` on-map (game_id, minutes), most minutes first then lowest id, returned by ascending game_id."""
+    def most_played(self, limit: int) -> tuple[OwnedGame, ...]:
+        """At most `limit` on-map games, most minutes first then lowest id, returned by ascending game_id."""
         best = sorted(self.on_map, key=lambda game_id: (-self.on_map[game_id], game_id))
-        return tuple((game_id, self.on_map[game_id]) for game_id in sorted(best[:limit]))
+        return tuple(OwnedGame(game_id, self.on_map[game_id]) for game_id in sorted(best[:limit]))
 
 
 @dataclass(frozen=True)
 class ImportedLibrary:
     match: LibraryMatch
-    games: tuple[tuple[int, int], ...]
+    games: tuple[OwnedGame, ...]
 
 
 @dataclass(frozen=True)
