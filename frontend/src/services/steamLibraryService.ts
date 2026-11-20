@@ -1,4 +1,4 @@
-import { API_BASE_URL, isNumber, isRecord, isString, listOf } from './api';
+import { API_BASE_URL, isNumber, isRecord, isString } from './api';
 
 export interface LibraryCounts {
   owned: number;
@@ -7,9 +7,15 @@ export interface LibraryCounts {
   notInDataset: number;
 }
 
+export interface LibraryGame {
+  gameId: number;
+  /** Steam's playtime_forever. */
+  minutes: number;
+}
+
 /** What localStorage keeps (SEC 4). There is no field for a Steam ID. */
 export interface SavedLibrary {
-  gameIds: number[];
+  games: LibraryGame[];
   counts: LibraryCounts;
 }
 
@@ -46,9 +52,15 @@ function parseCounts(value: unknown): LibraryCounts | null {
 function parseSavedLibrary(value: unknown): SavedLibrary | null {
   if (!isRecord(value)) return null;
   const counts = parseCounts(value.counts);
-  const { gameIds } = value;
-  if (!counts || !listOf(gameIds, isGameId)) return null;
-  return { gameIds, counts };
+  if (!counts || !Array.isArray(value.games)) return null;
+  const games: LibraryGame[] = [];
+  for (const game of value.games) {
+    if (!isRecord(game)) return null;
+    const { gameId, minutes } = game;
+    if (!isGameId(gameId) || !isCount(minutes)) return null;
+    games.push({ gameId, minutes });
+  }
+  return { games, counts };
 }
 
 function parseLayout(value: unknown): LibraryLayout | null {
@@ -106,17 +118,27 @@ export async function layoutLibrary(gameIds: number[]): Promise<LibraryLayout> {
   return layout;
 }
 
+function parseStored(raw: string): StoredLibrary | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(value)) return null;
+  const library = parseSavedLibrary(value.library);
+  if (!library) return null;
+  return { library, layout: value.layout === null ? null : parseLayout(value.layout) };
+}
+
 export const libraryStore = {
   read(): StoredLibrary | null {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
-      const value: unknown = JSON.parse(raw);
-      if (!isRecord(value)) return null;
-      const library = parseSavedLibrary(value.library);
-      if (!library) return null;
-      const layout = value.layout === null ? null : parseLayout(value.layout);
-      return { library, layout };
+      const stored = parseStored(raw);
+      if (!stored) libraryStore.clear();
+      return stored;
     } catch {
       return null;
     }

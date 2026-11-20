@@ -7,6 +7,7 @@ import {
   LibraryRequestError,
   type LibraryCounts,
   type LibraryLayout,
+  type SavedLibrary,
   type StoredLibrary,
 } from '../services/steamLibraryService';
 
@@ -27,16 +28,24 @@ export interface SteamLibraryState {
 }
 
 /** Each game is the MapGame from map.db with x and y replaced by the layout's. */
-function join(map: MapData | null, layout: LibraryLayout | null): MapGame[] | null {
+function layOutOnMap(
+  map: MapData | null,
+  library: SavedLibrary,
+  layout: LibraryLayout | null,
+): MapGame[] | null {
   if (!map || !layout || layout.mapVersion !== map.version) return null;
+  if (layout.positions.length === 0 || layout.positions.length !== library.games.length) return null;
   const byId = new Map(map.games.map((game) => [game.id, game]));
+  const inLibrary = new Set(library.games.map((game) => game.gameId));
+  const placed = new Set<number>();
   const games: MapGame[] = [];
   for (const { gameId, x, y } of layout.positions) {
     const game = byId.get(gameId);
-    if (!game) return null;
+    if (!game || !inLibrary.has(gameId)) return null;
+    placed.add(gameId);
     games.push({ ...game, x, y });
   }
-  return games.length > 0 ? games : null;
+  return placed.size === games.length ? games : null;
 }
 
 /** SI 1: the Steam library and its "My library" map, kept apart from the full map. */
@@ -53,7 +62,7 @@ export function useSteamLibrary(map: MapData | null): SteamLibraryState {
   }, [map]);
 
   const games = useMemo(
-    () => (showing ? join(map, stored?.layout ?? null) : null),
+    () => (showing && stored ? layOutOnMap(map, stored.library, stored.layout) : null),
     [map, stored, showing],
   );
 
@@ -65,12 +74,16 @@ export function useSteamLibrary(map: MapData | null): SteamLibraryState {
     return () => id === latest.current;
   }, []);
 
-  const finish = useCallback((next: StoredLibrary) => {
+  const save = useCallback((next: StoredLibrary) => {
     libraryStore.write(next);
     setStored(next);
+  }, []);
+
+  const finish = useCallback((next: StoredLibrary) => {
+    save(next);
     setShowing(true);
     setBusy(null);
-  }, []);
+  }, [save]);
 
   const fail = useCallback((caught: unknown) => {
     setError(caught instanceof LibraryRequestError ? caught.message : UNEXPECTED_MESSAGE);
@@ -78,9 +91,9 @@ export function useSteamLibrary(map: MapData | null): SteamLibraryState {
   }, []);
 
   const layOut = useCallback(
-    async (gameIds: number[]) => {
-      const layout = await layoutLibrary(gameIds);
-      if (!join(mapRef.current, layout)) throw new LibraryRequestError(STALE_MAP_MESSAGE);
+    async (library: SavedLibrary) => {
+      const layout = await layoutLibrary(library.games.map((game) => game.gameId));
+      if (!layOutOnMap(mapRef.current, library, layout)) throw new LibraryRequestError(STALE_MAP_MESSAGE);
       return layout;
     },
     [],
@@ -94,26 +107,34 @@ export function useSteamLibrary(map: MapData | null): SteamLibraryState {
         try {
           const library = await importSteamLibrary(steamId);
           if (!current()) return;
+          const savedLayout = stored?.layout ?? null;
+          const stillFits = layOutOnMap(mapRef.current, library, savedLayout) !== null;
+          if (stillFits) {
+            finish({ library, layout: savedLayout });
+            return;
+          }
+          save({ library, layout: null });
+          setShowing(false);
           setBusy('layout');
-          const layout = await layOut(library.gameIds);
+          const layout = await layOut(library);
           if (current()) finish({ library, layout });
         } catch (caught) {
           if (current()) fail(caught);
         }
       })();
     },
-    [begin, layOut, finish, fail],
+    [stored, begin, save, layOut, finish, fail],
   );
 
   const show = useCallback(() => {
     if (!stored || !mapRef.current) return;
-    if (join(mapRef.current, stored.layout)) {
+    if (layOutOnMap(mapRef.current, stored.library, stored.layout)) {
       setError('');
       setShowing(true);
       return;
     }
     const current = begin('layout');
-    layOut(stored.library.gameIds)
+    layOut(stored.library)
       .then((layout) => {
         if (current()) finish({ library: stored.library, layout });
       })
@@ -139,7 +160,7 @@ export function useSteamLibrary(map: MapData | null): SteamLibraryState {
     games,
     mapReady: map !== null,
     counts: stored?.library.counts ?? null,
-    savedCount: stored?.library.gameIds.length ?? 0,
+    savedCount: stored?.library.games.length ?? 0,
     busy,
     error,
     load,
