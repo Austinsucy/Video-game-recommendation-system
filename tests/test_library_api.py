@@ -120,6 +120,10 @@ def client(world, steam, settings):
     app.dependency_overrides.clear()
 
 
+def game_ids(response):
+    return [g["gameId"] for g in response.json()["games"]]
+
+
 def post_steam(client, steam_id=STEAM_ID):
     return client.post("/library/steam", json={"steamId": steam_id})
 
@@ -174,13 +178,17 @@ def test_a_parsed_steam_id_never_prints():
 def test_import_buckets_and_counts(client, steam):
     steam.owned = {appid(1): 30, appid(2): 10, appid(15): 5, 9999: 1, 5012: 900, appid(12): 40}
     body = post_steam(client).json()
-    assert body["gameIds"] == [1, 2, 12]
+    assert body["games"] == [
+        {"gameId": 1, "minutes": 30},
+        {"gameId": 2, "minutes": 10},
+        {"gameId": 12, "minutes": 900},
+    ]
     assert body["counts"] == {"owned": 5, "onMap": 3, "offMap": 1, "notInDataset": 1}
 
 
 def test_import_matches_only_the_configured_source(client, steam):
     steam.owned = {appid(4): 10, appid(1): 10}
-    assert post_steam(client).json()["gameIds"] == [1, 4]
+    assert game_ids(post_steam(client)) == [1, 4]
     steam.owned = {appid(1): 10}
     assert post_steam(client).json()["counts"]["owned"] == 1
 
@@ -190,7 +198,7 @@ def test_a_game_with_two_appids_counts_once_with_its_larger_playtime(client, ste
     app.dependency_overrides[library_settings] = lambda: replace(settings, max_games=1)
     body = post_steam(client).json()
     assert body["counts"]["owned"] == 2
-    assert body["gameIds"] == [12]
+    assert body["games"] == [{"gameId": 12, "minutes": 999}]
 
 
 def test_on_map_means_the_active_map_version(client, world, steam):
@@ -199,14 +207,14 @@ def test_on_map_means_the_active_map_version(client, world, steam):
     later = list(range(9, 21))
     publish_map("v2", make_clusters(), make_positions(later), make_neighbors(later), session_factory=world)
     assert post_steam(client).json()["counts"] == {"owned": 2, "onMap": 1, "offMap": 1, "notInDataset": 0}
-    assert post_steam(client).json()["gameIds"] == [15]
+    assert game_ids(post_steam(client)) == [15]
 
 
 def test_the_cap_keeps_the_most_played_then_the_lowest_id(client, steam, settings):
     steam.owned = {appid(1): 100, appid(2): 100, appid(3): 500, appid(4): 1}
     app.dependency_overrides[library_settings] = lambda: replace(settings, max_games=2)
     body = post_steam(client).json()
-    assert body["gameIds"] == [1, 3]
+    assert body["games"] == [{"gameId": 1, "minutes": 100}, {"gameId": 3, "minutes": 500}]
     assert body["counts"]["onMap"] == 4
 
 

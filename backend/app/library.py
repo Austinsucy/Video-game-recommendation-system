@@ -290,16 +290,16 @@ class LibraryMatch:
     def owned(self) -> int:
         return len(self.on_map) + len(self.off_map) + len(self.not_in_dataset)
 
-    def most_played(self, limit: int) -> tuple[int, ...]:
-        """At most `limit` on-map game_ids, most minutes first then lowest id, returned ascending."""
+    def most_played(self, limit: int) -> tuple[tuple[int, int], ...]:
+        """At most `limit` on-map (game_id, minutes), most minutes first then lowest id, returned by ascending game_id."""
         best = sorted(self.on_map, key=lambda game_id: (-self.on_map[game_id], game_id))
-        return tuple(sorted(best[:limit]))
+        return tuple((game_id, self.on_map[game_id]) for game_id in sorted(best[:limit]))
 
 
 @dataclass(frozen=True)
 class ImportedLibrary:
     match: LibraryMatch
-    game_ids: tuple[int, ...]
+    games: tuple[tuple[int, int], ...]
 
 
 @dataclass(frozen=True)

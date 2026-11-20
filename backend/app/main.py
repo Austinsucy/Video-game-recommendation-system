@@ -69,8 +69,13 @@ class LibraryCounts(ApiModel):
     not_in_dataset: int
 
 
+class LibraryGame(ApiModel):
+    game_id: int
+    minutes: int
+
+
 class SteamLibraryResponse(ApiModel):
-    game_ids: list[int]
+    games: list[LibraryGame]
     counts: LibraryCounts
 
 
@@ -148,7 +153,7 @@ def steam_library(
     imported = import_library(body.steam_id, session, steam, settings)
     match = imported.match
     return SteamLibraryResponse(
-        game_ids=list(imported.game_ids),
+        games=[LibraryGame(game_id=g, minutes=m) for g, m in imported.games],
         counts=LibraryCounts(
             owned=match.owned,
             on_map=len(match.on_map),
