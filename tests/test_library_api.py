@@ -550,7 +550,6 @@ def test_a_spent_deadline_makes_no_steam_call(steam):
 
 @pytest.fixture
 def uncapped_pools(settings):
-    """Every thread pool above the configured cap, put back as it was afterwards."""
     pools = ThreadpoolController().lib_controllers
     before = [(pool, pool.num_threads) for pool in pools]
     for pool in pools:
