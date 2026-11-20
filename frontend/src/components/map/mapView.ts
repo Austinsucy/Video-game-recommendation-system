@@ -44,7 +44,7 @@ export function viewForBox(
 /**
  * The view `t` (0 to 1) of the way from one view to another. The zoom changes
  * by an equal ratio each step and the map point at the screen centre travels
- * in a straight line, so a large zoom change reads as one steady move.
+ * in a straight line.
  */
 export function glideView(from: View, to: View, t: number, { width, height }: Viewport): View {
   const centreX = (v: View) => (width / 2 - v.panX) / v.zoom;

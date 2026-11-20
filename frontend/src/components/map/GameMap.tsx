@@ -251,7 +251,7 @@ export default function GameMap({
       const transition: SceneTransition = {
         to,
         start: view,
-        between: viewForBox(libraryScene.home, viewport, FIT_PADDING, (zoom) => Math.min(zoom, maxZoom)),
+        between: viewForBox(libraryScene.boundsOnFullMap, viewport, FIT_PADDING, (zoom) => Math.min(zoom, maxZoom)),
         end: fitView(to === 'library' ? libraryScene : model.full),
         viewport,
       };
@@ -360,7 +360,7 @@ export default function GameMap({
 
     function shownIndex(id: number | null) {
       const d = model.drawIndexById.get(id ?? NaN);
-      return d !== undefined && d >= geometry.first ? d : -1;
+      return d !== undefined && d >= geometry.firstShown ? d : -1;
     }
 
     function font(size: number, weight: number) {

@@ -9,7 +9,7 @@ export interface LibrarySpot {
   y: number;
 }
 
-/** A saved Steam library as the map draws it over the published games (SI 1). */
+/** SI 1: a saved Steam library over the published games. */
 export type LibraryOverlay =
   | { kind: 'members'; ids: ReadonlySet<number> }
   | {
@@ -26,19 +26,15 @@ function librarySizes(games: MapGame[], members: number[], minutes: ReadonlyMap<
   return byIndex;
 }
 
-/** One scene's positions and sizes, for everything that reads where a game is. */
 export interface SceneGeometry {
-  /** Model coordinates and radius multipliers by draw index. */
   xs: Float32Array;
   ys: Float32Array;
   scales: Float32Array;
-  /** The 0 to 1 score behind each dot's size, by draw index. It also sizes the labels. */
+  /** The 0 to 1 score behind each dot's size. */
   sizes: Float32Array;
-  /** The scene's games as draw indexes, largest first: the order labels are tried in. */
+  /** The scene's games, largest first. */
   bySize: Int32Array;
-  /** The scene shows the dots from this draw index on. */
-  first: number;
-  /** How many games the scene shows. Picks the dot size formula (see mapScale). */
+  firstShown: number;
   gameCount: number;
   bounds: Box;
   maxScale: number;
@@ -47,18 +43,15 @@ export interface SceneGeometry {
 }
 
 export interface LibraryScene extends SceneGeometry {
-  /** The box around the library's games where they sit on the full map. */
-  home: Box;
+  boundsOnFullMap: Box;
 }
 
 export interface DotModel {
   data: DotData;
-  /** Cluster colour by draw index. */
   hexColors: string[];
   gameAt(d: number): MapGame;
   drawIndexById: ReadonlyMap<number, number>;
   full: SceneGeometry;
-  /** The "My library" map, or null without a laid out library. */
   library: LibraryScene | null;
 }
 
@@ -79,7 +72,7 @@ function sceneGeometry(
   let maxScale = 0;
   for (let d = first; d < xs.length; d++) maxScale = Math.max(maxScale, scales[d]);
   return {
-    xs, ys, scales, sizes, bySize, first,
+    xs, ys, scales, sizes, bySize, firstShown: first,
     gameCount: xs.length - first,
     bounds: boundsOf(xs, ys, first),
     maxScale,
@@ -152,7 +145,7 @@ export function buildDotModel(games: MapGame[], library: LibraryOverlay | null):
     library: positions && members.length > 0
       ? {
         ...sceneGeometry(data.xs2, data.ys2, data.scales2, sizes2, byLibrarySize, memberStart),
-        home: boundsOf(data.xs, data.ys, memberStart),
+        boundsOnFullMap: boundsOf(data.xs, data.ys, memberStart),
       }
       : null,
   };
