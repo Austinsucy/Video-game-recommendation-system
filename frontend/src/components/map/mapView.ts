@@ -11,6 +11,13 @@ export interface Viewport {
 
 export type Box = [left: number, top: number, right: number, bottom: number];
 
+/**
+ * The smallest box viewForBox fits, in map units. The layout fills about 2000
+ * units and keeps games at least 1 apart, so a library of one game would
+ * otherwise zoom in without limit.
+ */
+const MIN_BOX_SIZE = 50;
+
 export const easeOut = (t: number) => 1 - (1 - t) ** 3;
 export const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 
@@ -27,8 +34,8 @@ export function viewForBox(
 ): View {
   const zoom = limitZoom(Math.max(
     Math.min(
-      (area.width - 2 * padding) / Math.max(right - left, 1e-6),
-      (area.height - 2 * padding) / Math.max(bottom - top, 1e-6),
+      (area.width - 2 * padding) / Math.max(right - left, MIN_BOX_SIZE),
+      (area.height - 2 * padding) / Math.max(bottom - top, MIN_BOX_SIZE),
     ),
     1e-6,
   ));
