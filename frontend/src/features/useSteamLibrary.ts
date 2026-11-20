@@ -19,7 +19,6 @@ const UNEXPECTED_MESSAGE = 'Something went wrong while loading your library. Try
 export interface SteamLibraryState {
   /** The saved library as the map draws it over the full map, or null with nothing saved. */
   overlay: LibraryOverlay | null;
-  /** 'library' from the moment "My library" is asked for, once its layout is ready, until it is left. */
   scene: MapScene;
   /** Whether the full map picks out the library's games. */
   highlight: boolean;
@@ -35,8 +34,7 @@ export interface SteamLibraryState {
   clear(): void;
 }
 
-/** Whether a saved layout still places exactly this library's games on this map version. */
-export function layoutFits(map: MapData, library: SavedLibrary, layout: LibraryLayout | null): layout is LibraryLayout {
+function layoutFits(map: MapData, library: SavedLibrary, layout: LibraryLayout | null): layout is LibraryLayout {
   if (!layout || layout.mapVersion !== map.version) return false;
   const { positions } = layout;
   if (positions.length === 0 || positions.length !== library.games.length) return false;
@@ -55,8 +53,7 @@ function laidOutOverlay(library: SavedLibrary, layout: LibraryLayout): LibraryOv
   };
 }
 
-/** The library without games a republished map no longer has; they count as off the map. */
-function withoutMissingGames(library: SavedLibrary, map: MapData): SavedLibrary {
+function libraryOnMap(library: SavedLibrary, map: MapData): SavedLibrary {
   const onMap = new Set(map.games.map((game) => game.id));
   const games = library.games.filter((game) => onMap.has(game.gameId));
   const dropped = library.games.length - games.length;
@@ -152,7 +149,7 @@ export function useSteamLibrary(map: MapData | null): SteamLibraryState {
       setShowing(true);
       return;
     }
-    const library = withoutMissingGames(stored.library, mapRef.current);
+    const library = libraryOnMap(stored.library, mapRef.current);
     const current = begin('layout');
     layOut(library)
       .then((layout) => {

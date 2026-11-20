@@ -4,18 +4,12 @@ import { hexToRgb } from './mapPalette';
 import { dotScale, logScores, PointGrid, popularityScores } from './mapScale';
 import type { Box } from './mapView';
 
-/** Where one library game sits on the "My library" map. */
 export interface LibrarySpot {
   x: number;
   y: number;
 }
 
-/**
- * A saved Steam library as the map draws it over the published games (SI 1).
- * 'members' only knows which games are in the library, which is enough to
- * highlight them. 'laidOut' also places each one on the "My library" map and
- * has the minutes played, which size the dots there.
- */
+/** A saved Steam library as the map draws it over the published games (SI 1). */
 export type LibraryOverlay =
   | { kind: 'members'; ids: ReadonlySet<number> }
   | {
@@ -24,11 +18,6 @@ export type LibraryOverlay =
     minutes: ReadonlyMap<number, number>;
   };
 
-/**
- * The 0 to 1 size score of each library game by index into `games`: minutes
- * played, or popularity among the library's games when none has playtime.
- * Never a mix of the two, since their scales differ.
- */
 function librarySizes(games: MapGame[], members: number[], minutes: ReadonlyMap<number, number>): Float32Array {
   const played = members.map((g) => minutes.get(games[g].id) ?? 0);
   const scores = played.some((m) => m > 0) ? logScores(played) : popularityScores(members.map((g) => games[g]));
