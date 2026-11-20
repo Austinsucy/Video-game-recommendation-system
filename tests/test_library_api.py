@@ -13,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from scipy.sparse import csr_array
 from sqlalchemy import func, select
-from threadpoolctl import threadpool_info
+from threadpoolctl import ThreadpoolController, threadpool_info
 
 from backend.app import library
 from backend.app.library import (
@@ -548,7 +548,19 @@ def test_a_spent_deadline_makes_no_steam_call(steam):
     assert steam.requests == []
 
 
-def test_a_layout_caps_every_thread_pool_at_the_configured_count(client, settings, monkeypatch):
+@pytest.fixture
+def uncapped_pools(settings):
+    """Every thread pool above the configured cap, put back as it was afterwards."""
+    pools = ThreadpoolController().lib_controllers
+    before = [(pool, pool.num_threads) for pool in pools]
+    for pool in pools:
+        pool.set_num_threads(settings.layout_threads + 1)
+    yield
+    for pool, count in before:
+        pool.set_num_threads(count)
+
+
+def test_a_layout_caps_every_thread_pool_at_the_configured_count(client, settings, monkeypatch, uncapped_pools):
     seen = []
     real = library.layout_subset
 
@@ -559,3 +571,46 @@ def test_a_layout_caps_every_thread_pool_at_the_configured_count(client, setting
     monkeypatch.setattr(library, "layout_subset", record)
     assert post_map(client, [1, 2, 3, 4, 5, 6]).status_code == 200
     assert seen == [{settings.layout_threads}]
+
+
+def test_the_blas_cap_holds_after_a_layout_finishes(client, settings, uncapped_pools):
+    assert post_map(client, [1, 2, 3, 4, 5, 6]).status_code == 200
+    blas = {pool["num_threads"] for pool in threadpool_info() if pool["user_api"] == "blas"}
+    assert blas == {settings.layout_threads}
+
+
+def test_overlapping_layouts_both_run_under_the_cap(client, settings, monkeypatch, uncapped_pools):
+    seen = []
+    arrivals = []
+    first_done = threading.Event()
+    second_inside = threading.Event()
+    real = library.layout_subset
+
+    def record(*args, **kwargs):
+        arrivals.append(None)
+        if len(arrivals) == 1:
+            assert second_inside.wait(10)
+        else:
+            second_inside.set()
+            assert first_done.wait(10)
+        seen.append({pool["num_threads"] for pool in threadpool_info()})
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(library, "layout_subset", record)
+    codes = []
+
+    def layout(ids, finished=None):
+        codes.append(post_map(client, ids).status_code)
+        if finished:
+            finished.set()
+
+    first = threading.Thread(target=layout, args=([1, 2, 3, 4, 5, 6], first_done))
+    second = threading.Thread(target=layout, args=([2, 3, 4, 5, 6, 7],))
+    first.start()
+    while not arrivals:
+        first.join(0.01)
+    second.start()
+    first.join(20)
+    second.join(20)
+    assert codes == [200, 200]
+    assert seen == [{settings.layout_threads}] * 2

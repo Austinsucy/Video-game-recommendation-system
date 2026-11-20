@@ -335,7 +335,11 @@ def lay_out_library(game_ids: Sequence[int], session: Session, settings: Library
     if len(wanted) > settings.max_games:
         raise LibraryError(ErrorKind.LIBRARY_TOO_LARGE)
     version, dataset_hash = _active_map(session)
-    with _slot(_layout_slots), threadpool_limits(limits=settings.layout_threads):
+    with _slot(_layout_slots):
+        # Not a context manager: leaving one restores every pool to what it saw on entry, which
+        # would undo the cap of a layout still running. OpenMP's count belongs to this thread,
+        # so each layout sets its own.
+        threadpool_limits(limits=settings.layout_threads)
         return _lay_out(wanted, version, dataset_hash, settings)
 
 
