@@ -2,8 +2,14 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import { matchesGenre } from '../../features/genreFilter';
 import type { GameSummary, MapGame } from '../../services/gameService';
 import type { ThemeMode } from '../../theme';
-import { createDotLayer, drawDots2d, type DotData, type DotView } from './dotLayer';
-import { baseRadius, dotScale, labelSize, PointGrid, popularityScores } from './mapScale';
+import { createDotLayer, drawDots2d, FADED_OPACITY, type DotView } from './dotLayer';
+import { buildDotModel, type LibraryOverlay, type SceneGeometry } from './dotModel';
+import { hexToRgb, readPalette, type MapPalette } from './mapPalette';
+import { baseRadius, labelSize } from './mapScale';
+import { easeInOut, easeOut, glideView, viewForBox, type Box, type View } from './mapView';
+import {
+  REST, sampleTransition, type MapScene, type SceneBlend, type SceneState, type SceneTransition,
+} from './transition';
 
 // The map draws its own dots (WebGL, see dotLayer.ts) and labels (Canvas 2D)
 // instead of using Cytoscape. Cytoscape walks every node in JavaScript on each
@@ -23,12 +29,23 @@ export interface GameMapHandle {
    * game is centred in the strip between them.
    */
   focusGame(id: number, obscured?: Partial<Obscured>): void;
+  /** Jump to the end of a running switch between the full map and "My library". */
+  skipTransition(): void;
   /** Move keyboard focus to the map. */
   focus(): void;
 }
 
 interface GameMapProps {
+  /** Every game on the published map. Both scenes draw from these same dots. */
   games: MapGame[];
+  /** The saved Steam library, or null when there is none (SI 1). */
+  library: LibraryOverlay | null;
+  /** 'library' shows only the library's games, on their own layout. It needs a laid out library. */
+  scene: MapScene;
+  /** On the full map, fades the games outside the library and rings the library's games. */
+  highlightLibrary: boolean;
+  /** Called with true when a switch between the scenes starts to animate and false when it ends. */
+  onTransitionChange: (running: boolean) => void;
   selectedId: number | null;
   /**
    * The selected game's similar games, once they have loaded. The map draws a
@@ -44,7 +61,7 @@ interface GameMapProps {
   onClickBackground: () => void;
   /** Games outside this genre are faded and lose their labels; '' shows all (GV 1). */
   selectedGenre: string;
-  /** Redraws the labels and highlights in the new theme's colours. */
+  /** Redraws the labels and highlights in the new theme's colors. */
   themeMode: ThemeMode;
   ref?: Ref<GameMapHandle>;
 }
@@ -73,47 +90,14 @@ const HIT_SLOP = 2; // px around a dot that still counts as on it
 const MIN_HIT_RADIUS = 4;
 const LABELS_OVERVIEW = 25; // most reviewed games labelled at the fitted zoom
 const LABELS_ZOOMED = 40;
-const GENRE_FADE = 0.12; // opacity multiplier for games outside the chosen genre
 const STATUS_LINE_HEIGHT = 36; // keep labels clear of the .map-status line
 
 const FONT_FAMILY = '"Inter", "Segoe UI", system-ui, sans-serif';
-
-// Canvas colours come from the --map-* CSS variables in app.css, so they
-// follow light and dark mode.
-interface MapPalette {
-  text: string;
-  muted: string;
-  halo: string;
-  selected: string;
-  selectedUnderlay: string;
-  tipBackground: string;
-  tipBorder: string;
-}
-
-function readPalette(element: Element): MapPalette {
-  const style = getComputedStyle(element);
-  const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
-  return {
-    text: read('--map-text', '#1f2937'),
-    muted: read('--map-muted', '#4b5563'),
-    halo: read('--map-halo', '#f7f7f5'),
-    selected: read('--map-selected', '#111827'),
-    selectedUnderlay: read('--map-selected-underlay', 'rgb(29 78 216 / 16%)'),
-    tipBackground: read('--map-tip-bg', '#ffffff'),
-    tipBorder: read('--map-tip-border', '#d4d4cf'),
-  };
-}
 
 /** Width in px covered by floating panels on each side of the map. */
 export interface Obscured {
   left: number;
   right: number;
-}
-
-interface View {
-  zoom: number;
-  panX: number;
-  panY: number;
 }
 
 interface MapController {
@@ -124,21 +108,19 @@ interface MapController {
   focusGame(id: number, obscured: Obscured): void;
   setWeb(selectedId: number | null, similarGames: GameSummary[] | undefined, obscured: Obscured): void;
   setGenre(genre: string): void;
+  setScene(library: LibraryOverlay | null, scene: MapScene): void;
+  setHighlight(on: boolean): void;
+  skipTransition(): void;
   render(): void;
 }
 
-/** A horizontal band of the canvas: `start` px from the left, `width` px wide. */
+/** A horizontal band of the canvas: `left` px from the left edge, `width` px wide. */
 interface Strip {
-  start: number;
+  left: number;
   width: number;
 }
 
-type Box = [left: number, top: number, right: number, bottom: number];
-
-const easeOut = (t: number) => 1 - (1 - t) ** 3;
-const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
-
-/** The lines from one game to its similar games, as draw indices. */
+/** The lines from one game to its similar games, as game ids. */
 interface Web {
   source: number;
   targets: number[];
@@ -150,25 +132,25 @@ function overlaps(box: Box, placed: Box[]) {
   return placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1]);
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const value = parseInt(hex.slice(1), 16);
-  return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
-}
-
-export default function GameMap({ games, selectedId, similarGames, obscuredLeft, obscuredRight, selectedGenre, onSelectGame, onClickBackground, themeMode, ref }: GameMapProps) {
+export default function GameMap({
+  games, library, scene, highlightLibrary, onTransitionChange,
+  selectedId, similarGames, obscuredLeft, obscuredRight, selectedGenre, onSelectGame, onClickBackground, themeMode, ref,
+}: GameMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dotCanvasRef = useRef<HTMLCanvasElement>(null);
   const labelCanvasRef = useRef<HTMLCanvasElement>(null);
   const controllerRef = useRef<MapController | null>(null);
   const onSelectRef = useRef(onSelectGame);
   const onClickBackgroundRef = useRef(onClickBackground);
+  const onTransitionChangeRef = useRef(onTransitionChange);
   const selectedIdRef = useRef(selectedId);
   const paletteRef = useRef<MapPalette | null>(null);
 
   useEffect(() => {
     onSelectRef.current = onSelectGame;
     onClickBackgroundRef.current = onClickBackground;
-  }, [onSelectGame, onClickBackground]);
+    onTransitionChangeRef.current = onTransitionChange;
+  }, [onSelectGame, onClickBackground, onTransitionChange]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -178,41 +160,15 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
     if (!container || !dotCanvas || !labelCanvas || !context) return;
     paletteRef.current ??= readPalette(container);
 
-    // ---- Data, in draw order: least reviewed first, so popular dots sit on top.
-    const n = games.length;
-    const scores = popularityScores(games);
-    const order = Array.from({ length: n }, (_, i) => i)
-      .sort((a, b) => scores[a] - scores[b] || games[b].id - games[a].id);
-    const data: DotData = {
-      xs: new Float32Array(n),
-      ys: new Float32Array(n),
-      scales: new Float32Array(n),
-      colors: new Float32Array(n * 3),
-      fades: new Float32Array(n).fill(1),
-    };
-    const popularity = new Float32Array(n);
-    const hexColors: string[] = [];
-    const drawIndexById = new Map<number, number>();
-    order.forEach((g, d) => {
-      const game = games[g];
-      data.xs[d] = game.x;
-      data.ys[d] = game.y;
-      popularity[d] = scores[g];
-      data.scales[d] = dotScale(scores[g], n);
-      data.colors.set(hexToRgb(game.clusterColor), d * 3);
-      hexColors.push(game.clusterColor);
-      drawIndexById.set(game.id, d);
-    });
-    const gameAt = (d: number) => games[order[d]];
-    const maxScale = dotScale(1, n);
-    const grid = new PointGrid(data.xs, data.ys);
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (let d = 0; d < n; d++) {
-      minX = Math.min(minX, data.xs[d]); maxX = Math.max(maxX, data.xs[d]);
-      minY = Math.min(minY, data.ys[d]); maxY = Math.max(maxY, data.ys[d]);
-    }
+    let shownLibrary: LibraryOverlay | null = null;
+    let model = buildDotModel(games, shownLibrary);
+    let geometry: SceneGeometry = model.full;
+    let state: SceneState = { kind: 'rest', scene: 'full' };
+    let blend: SceneBlend = REST.full;
+    let highlight = false;
+    let genre = '';
 
-    const dots = createDotLayer(dotCanvas, data); // null: draw dots in 2D instead
+    const dots = createDotLayer(dotCanvas, model.data); // null: draw dots in 2D instead
 
     // ---- View state
     let width = 0;
@@ -244,32 +200,11 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
       const covered = left + right;
       const ratio = covered > maxCovered ? maxCovered / covered : 1;
       const start = left * ratio;
-      return { start, width: width - start - right * ratio };
+      return { left: start, width: width - start - right * ratio };
     }
 
-    // The view that fits a box of map coordinates into `strip`, centred in it.
-    // `limitZoom` runs before the pan is worked out, so a limited zoom still
-    // centres the box.
-    function viewForBox(
-      left: number, top: number, right: number, bottom: number,
-      strip: Strip, padding: number, limitZoom = (zoom: number) => zoom,
-    ): View {
-      const zoom = limitZoom(Math.max(
-        Math.min(
-          (strip.width - 2 * padding) / Math.max(right - left, 1e-6),
-          (height - 2 * padding) / Math.max(bottom - top, 1e-6),
-        ),
-        1e-6,
-      ));
-      return {
-        zoom,
-        panX: strip.start + strip.width / 2 - ((left + right) / 2) * zoom,
-        panY: height / 2 - ((top + bottom) / 2) * zoom,
-      };
-    }
-
-    function fitView(): View {
-      return viewForBox(minX, minY, maxX, maxY, { start: 0, width }, FIT_PADDING);
+    function fitView(of = geometry): View {
+      return viewForBox(of.bounds, { width, height }, FIT_PADDING);
     }
 
     // Zoom limits, and at least PAN_MARGIN px of the map on screen (bounded pan, GM 2).
@@ -283,6 +218,7 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
       }
       const marginX = Math.min(PAN_MARGIN, width / 2);
       const marginY = Math.min(PAN_MARGIN, height / 2);
+      const [minX, minY, maxX, maxY] = geometry.bounds;
       const left = minX * zoom + panX, right = maxX * zoom + panX;
       const top = minY * zoom + panY, bottom = maxY * zoom + panY;
       if (right < marginX) panX += marginX - right;
@@ -302,15 +238,85 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
       animation = 0;
     }
 
+    function enter(next: SceneState) {
+      state = next;
+      const scene = next.kind === 'rest' ? next.scene : next.transition.to;
+      geometry = (scene === 'library' && model.library) || model.full;
+      fitZoom = fitView().zoom;
+    }
+
+    function showAtRest(scene: MapScene) {
+      const wasSwitching = state.kind === 'switching';
+      stopAnimation();
+      enter({ kind: 'rest', scene });
+      blend = REST[scene];
+      view = fitView();
+      if (wasSwitching) onTransitionChangeRef.current(false);
+      render();
+    }
+
+    function skipTransition() {
+      if (state.kind === 'switching') showAtRest(state.transition.to);
+    }
+
+    function switchTo(to: MapScene) {
+      skipTransition();
+      const libraryScene = model.library;
+      if (!dots || !libraryScene || !width || reducedMotion.matches) {
+        showAtRest(to);
+        return;
+      }
+      stopAnimation();
+      setHovered(-1);
+      const viewport = { width, height };
+      const maxZoom = fitView(model.full).zoom * MAX_ZOOM_FACTOR;
+      const transition: SceneTransition = {
+        to,
+        start: view,
+        between: viewForBox(libraryScene.boundsOnFullMap, viewport, FIT_PADDING, (zoom) => Math.min(zoom, maxZoom)),
+        end: fitView(to === 'library' ? libraryScene : model.full),
+        viewport,
+      };
+      enter({ kind: 'switching', transition });
+      onTransitionChangeRef.current(true);
+      const startedAt = performance.now();
+      const step = (now: number) => {
+        const sample = sampleTransition(transition, now - startedAt);
+        if (sample.phase === 'done') {
+          showAtRest(to);
+          return;
+        }
+        blend = sample.blend;
+        view = sample.view;
+        animation = requestAnimationFrame(step);
+        draw();
+      };
+      animation = requestAnimationFrame(step);
+    }
+
+    function rebuild(next: LibraryOverlay | null) {
+      setHovered(-1);
+      shownLibrary = next;
+      model = buildDotModel(games, next);
+      enter(state);
+      dots?.setData(model.data);
+      applyGenre();
+    }
+
+    function applyGenre() {
+      const { fades } = model.data;
+      for (let d = 0; d < fades.length; d++) fades[d] = matchesGenre(model.gameAt(d), genre) ? 1 : FADED_OPACITY;
+      dots?.updateFades();
+    }
+
     function takeControl() {
       userMoves++;
+      skipTransition();
       stopAnimation();
     }
 
-    // The zoom changes by an equal ratio each step and the map point at the
-    // screen centre travels in a straight line, so a large zoom change reads
-    // as one steady move.
     function animateTo(target: View, duration = ANIMATION_MS, ease = easeOut) {
+      skipTransition();
       stopAnimation();
       const to = clamp(target);
       if (reducedMotion.matches) {
@@ -318,18 +324,10 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
         return;
       }
       const from = view;
-      const centreX = (v: View) => (width / 2 - v.panX) / v.zoom;
-      const centreY = (v: View) => (height / 2 - v.panY) / v.zoom;
       const start = performance.now();
       const step = (now: number) => {
         const t = Math.min(1, (now - start) / duration);
-        const e = ease(t);
-        const zoom = from.zoom * (to.zoom / from.zoom) ** e;
-        view = {
-          zoom,
-          panX: width / 2 - (centreX(from) + (centreX(to) - centreX(from)) * e) * zoom,
-          panY: height / 2 - (centreY(from) + (centreY(to) - centreY(from)) * e) * zoom,
-        };
+        view = glideView(from, to, ease(t), { width, height });
         // Set before drawing: drawWeb reads it to know whether this loop will draw the next frame.
         animation = t < 1 ? requestAnimationFrame(step) : 0;
         draw();
@@ -353,18 +351,38 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
       }
     }
 
+    function radiusIn(of: SceneGeometry) {
+      return baseRadius(view.zoom / fitView(of).zoom, of.gameCount);
+    }
+
     function currentRadius() {
-      return baseRadius(view.zoom / fitZoom, n);
+      const full = radiusIn(model.full);
+      return full + (radiusIn(model.library ?? model.full) - full) * blend.morph;
     }
 
     function draw() {
       if (!width || !height) return;
-      const dotView: DotView = { ...view, baseRadius: currentRadius(), width, height, dpr };
+      const colors = paletteRef.current ?? readPalette(container!);
+      const dotView: DotView = {
+        ...view,
+        ...blend,
+        baseRadius: currentRadius(),
+        width,
+        height,
+        dpr,
+        highlight: highlight ? blend.othersAlpha : 0,
+        ringColor: hexToRgb(colors.selected),
+      };
       context!.setTransform(dpr, 0, 0, dpr, 0, 0);
       context!.clearRect(0, 0, width, height);
       if (dots) dots.draw(dotView);
-      else drawDots2d(context!, data, dotView, hexColors);
-      drawOverlay(dotView);
+      else drawDots2d(context!, model.data, dotView, model.hexColors, colors.selected);
+      if (state.kind === 'rest') drawOverlay(dotView, colors);
+    }
+
+    function shownIndex(id: number | null) {
+      const d = model.drawIndexById.get(id ?? NaN);
+      return d !== undefined && d >= geometry.firstShown ? d : -1;
     }
 
     function font(size: number, weight: number) {
@@ -378,32 +396,34 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
       const now = performance.now();
       const still = reducedMotion.matches;
       const fade = web.fadingSince === null ? 1 : still ? 0 : 1 - (now - web.fadingSince) / WEB_FADE_MS;
-      if (fade <= 0) {
+      const source = shownIndex(web.source);
+      if (fade <= 0 || source < 0) {
         web = null;
         return;
       }
       const { zoom, panX, panY } = view;
-      const { source } = web;
       const elapsed = still ? Infinity : now - web.startedAt;
-      const fromX = data.xs[source] * zoom + panX;
-      const fromY = data.ys[source] * zoom + panY;
+      const fromX = geometry.xs[source] * zoom + panX;
+      const fromY = geometry.ys[source] * zoom + panY;
       let moving = web.fadingSince !== null;
 
       ctx.globalAlpha = 0.6 * Math.min(1, elapsed / WEB_GROW_MS) * fade;
       ctx.fillStyle = colors.halo;
       ctx.fillRect(0, 0, width, height);
 
-      web.targets.forEach((d, rank) => {
+      web.targets.forEach((id, rank) => {
+        const d = shownIndex(id);
+        if (d < 0) return;
         const linear = Math.min(1, Math.max(0, (elapsed - rank * WEB_STAGGER_MS) / WEB_GROW_MS));
         if (linear < 1) moving = true;
         if (linear === 0) return;
         const grown = easeOut(linear);
-        const x = data.xs[d] * zoom + panX;
-        const y = data.ys[d] * zoom + panY;
+        const x = geometry.xs[d] * zoom + panX;
+        const y = geometry.ys[d] * zoom + panY;
 
         const gradient = ctx.createLinearGradient(fromX, fromY, x, y);
-        gradient.addColorStop(0, hexColors[source]);
-        gradient.addColorStop(1, hexColors[d]);
+        gradient.addColorStop(0, model.hexColors[source]);
+        gradient.addColorStop(1, model.hexColors[d]);
         ctx.globalAlpha = 0.9 * fade;
         ctx.lineWidth = 2;
         ctx.strokeStyle = gradient;
@@ -415,8 +435,8 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
 
         ctx.globalAlpha = fade;
         ctx.beginPath();
-        ctx.arc(x, y, Math.max(radius * data.scales[d], 3) + 1, 0, Math.PI * 2);
-        ctx.fillStyle = hexColors[d];
+        ctx.arc(x, y, Math.max(radius * geometry.scales[d], 3) + 1, 0, Math.PI * 2);
+        ctx.fillStyle = model.hexColors[d];
         ctx.fill();
         ctx.lineWidth = 1.5;
         ctx.strokeStyle = colors.selected;
@@ -427,12 +447,11 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
       if (moving && !animation) render();
     }
 
-    function drawOverlay(dotView: DotView) {
+    function drawOverlay(dotView: DotView, colors: MapPalette) {
       const ctx = context!;
-      const colors = paletteRef.current ?? readPalette(container!);
       const { zoom, panX, panY } = view;
       const radius = dotView.baseRadius;
-      const selected = drawIndexById.get(selectedIdRef.current ?? NaN) ?? -1;
+      const selected = shownIndex(selectedIdRef.current);
       const labelBottom = height - STATUS_LINE_HEIGHT;
       const placed: Box[] = [];
       ctx.textBaseline = 'middle';
@@ -445,11 +464,11 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
       const tips: { d: number; box: Box; textX: number; y: number; weight: number }[] = [];
       for (const [d, weight] of [[selected, 600], [hovered, 500]] as const) {
         if (d < 0 || tips.some((tip) => tip.d === d)) continue;
-        const x = data.xs[d] * zoom + panX;
-        const y = data.ys[d] * zoom + panY;
-        const r = Math.max(radius * data.scales[d], d === selected ? 7.5 : MIN_HIT_RADIUS);
+        const x = geometry.xs[d] * zoom + panX;
+        const y = geometry.ys[d] * zoom + panY;
+        const r = Math.max(radius * geometry.scales[d], d === selected ? 7.5 : MIN_HIT_RADIUS);
         ctx.font = font(12, weight);
-        const textWidth = ctx.measureText(gameAt(d).title).width;
+        const textWidth = ctx.measureText(model.gameAt(d).title).width;
         let textX = x + r + 8;
         if (textX + textWidth + 6 > width) textX = x - r - 8 - textWidth; // flip left at the edge
         const box: Box = [textX - 5, y - 11, textX + textWidth + 5, y + 11];
@@ -457,20 +476,21 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
         tips.push({ d, box, textX, y, weight });
       }
 
-      // Popular labels: the most reviewed games on screen, largest first; a
-      // label that would overlap one already placed is skipped.
       const limit = view.zoom > fitZoom * 1.05 ? LABELS_ZOOMED : LABELS_OVERVIEW;
+      const { fades, memberStart } = model.data;
+      const firstLabelled = dotView.highlight > 0 ? memberStart : 0;
       let taken = 0;
-      for (let d = n - 1; d >= 0 && taken < limit; d--) {
-        if (d === selected || d === hovered || data.fades[d] < 1) continue;
-        const x = data.xs[d] * zoom + panX;
-        const y = data.ys[d] * zoom + panY;
+      for (const d of geometry.bySize) {
+        if (taken >= limit) break;
+        if (d === selected || d === hovered || d < firstLabelled || fades[d] < 1) continue;
+        const x = geometry.xs[d] * zoom + panX;
+        const y = geometry.ys[d] * zoom + panY;
         if (x < 0 || y < 0 || x > width || y > labelBottom) continue;
         taken++;
-        const size = labelSize(popularity[d]);
-        const title = gameAt(d).title;
+        const size = labelSize(geometry.sizes[d]);
+        const title = model.gameAt(d).title;
         ctx.font = font(size, size >= 16 ? 700 : size >= 14 ? 600 : 500);
-        const textX = x + radius * data.scales[d] + 4;
+        const textX = x + radius * geometry.scales[d] + 4;
         const box: Box = [textX - 2, y - size * 0.6, textX + ctx.measureText(title).width + 2, y + size * 0.6];
         if (box[3] > labelBottom || overlaps(box, placed)) continue;
         placed.push(box);
@@ -483,25 +503,25 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
 
       // Hovered and selected dots, drawn opaque above the rest.
       for (const { d } of tips) {
-        const x = data.xs[d] * zoom + panX;
-        const y = data.ys[d] * zoom + panY;
-        const r = radius * data.scales[d];
+        const x = geometry.xs[d] * zoom + panX;
+        const y = geometry.ys[d] * zoom + panY;
+        const r = radius * geometry.scales[d];
         ctx.beginPath();
         if (d === selected) {
-          // Size and outline change too, so selection does not rely on colour (ACC 3).
+          // Size and outline change too, so selection does not rely on color (ACC 3).
           const sr = Math.max(r + 1.5, 7.5);
           ctx.fillStyle = colors.selectedUnderlay;
           ctx.arc(x, y, sr + 7, 0, Math.PI * 2);
           ctx.fill();
           ctx.beginPath();
           ctx.arc(x, y, sr, 0, Math.PI * 2);
-          ctx.fillStyle = hexColors[d];
+          ctx.fillStyle = model.hexColors[d];
           ctx.fill();
           ctx.lineWidth = 2.5;
           ctx.strokeStyle = colors.selected;
         } else {
           ctx.arc(x, y, Math.max(r, MIN_HIT_RADIUS), 0, Math.PI * 2);
-          ctx.fillStyle = hexColors[d];
+          ctx.fillStyle = model.hexColors[d];
           ctx.fill();
           ctx.lineWidth = 1.5;
           ctx.strokeStyle = colors.text;
@@ -518,22 +538,23 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
         ctx.stroke();
         ctx.font = font(12, weight);
         ctx.fillStyle = colors.text;
-        ctx.fillText(gameAt(d).title, textX, y);
+        ctx.fillText(model.gameAt(d).title, textX, y);
       }
     }
 
     // ---- Hit testing: the topmost dot under the pointer.
     function hitTest(x: number, y: number): number {
+      if (state.kind === 'switching') return -1;
       const radius = currentRadius();
-      const reach = (Math.max(radius * maxScale, MIN_HIT_RADIUS) + HIT_SLOP) / view.zoom;
+      const reach = (Math.max(radius * geometry.maxScale, MIN_HIT_RADIUS) + HIT_SLOP) / view.zoom;
       const mx = (x - view.panX) / view.zoom;
       const my = (y - view.panY) / view.zoom;
       let best = -1;
-      grid.query(mx, my, reach, (d) => {
+      geometry.near(mx, my, reach, (d) => {
         if (d <= best) return;
-        const dx = data.xs[d] * view.zoom + view.panX - x;
-        const dy = data.ys[d] * view.zoom + view.panY - y;
-        const r = Math.max(radius * data.scales[d], MIN_HIT_RADIUS) + HIT_SLOP;
+        const dx = geometry.xs[d] * view.zoom + view.panX - x;
+        const dy = geometry.ys[d] * view.zoom + view.panY - y;
+        const r = Math.max(radius * geometry.scales[d], MIN_HIT_RADIUS) + HIT_SLOP;
         if (dx * dx + dy * dy <= r * r) best = d;
       });
       return best;
@@ -563,6 +584,7 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
 
     function onPointerDown(event: PointerEvent) {
       if (event.button !== 0) return;
+      const skipsSwitch = state.kind === 'switching';
       takeControl();
       try {
         container!.setPointerCapture(event.pointerId); // keep dragging when the pointer leaves the map
@@ -570,7 +592,8 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
         // The pointer is already gone; the drag still works inside the map.
       }
       pointers.set(event.pointerId, local(event));
-      travel = pointers.size > 1 ? CLICK_SLOP : 0;
+      const cannotBeClick = pointers.size > 1 || skipsSwitch;
+      travel = cannotBeClick ? CLICK_SLOP : 0;
       if (pointers.size === 2) pinchDistance = pinchState().distance;
     }
 
@@ -613,7 +636,7 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
       if (wasClick) {
         const point = local(event);
         const d = hitTest(point.x, point.y);
-        if (d >= 0) onSelectRef.current(gameAt(d));
+        if (d >= 0) onSelectRef.current(model.gameAt(d));
         else onClickBackgroundRef.current();
       }
     }
@@ -677,8 +700,10 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
       const nextWidth = container!.clientWidth;
       const nextHeight = container!.clientHeight;
       if (!nextWidth || !nextHeight) return;
+      const resized = nextWidth !== width || nextHeight !== height;
       width = nextWidth;
       height = nextHeight;
+      if (resized) skipTransition();
       dpr = window.devicePixelRatio || 1;
       for (const canvas of [dotCanvas!, labelCanvas!]) {
         canvas.width = Math.round(width * dpr);
@@ -710,14 +735,14 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
         animateTo(fitView());
       },
       focusGame(id, obscured) {
-        const d = drawIndexById.get(id);
-        if (d === undefined) return;
+        const d = shownIndex(id);
+        if (d < 0) return;
         const zoom = clampZoom(Math.max(view.zoom, fitZoom * FOCUS_ZOOM_FACTOR));
         const strip = visibleStrip(obscured);
         animateTo({
           zoom,
-          panX: strip.start + strip.width / 2 - data.xs[d] * zoom,
-          panY: height / 2 - data.ys[d] * zoom,
+          panX: strip.left + strip.width / 2 - geometry.xs[d] * zoom,
+          panY: height / 2 - geometry.ys[d] * zoom,
         }, GLIDE_MS, easeInOut);
       },
       setWeb(selectedId, similarGames, obscured) {
@@ -725,48 +750,66 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
           trackedSelection = selectedId;
           movesAtSelection = userMoves;
         }
-        const source = drawIndexById.get(selectedId ?? NaN);
-        const targets: number[] = [];
-        if (source !== undefined) {
-          for (const { id } of similarGames ?? []) {
-            const d = drawIndexById.get(id);
-            if (d !== undefined) targets.push(d);
-          }
-        }
-        if (source === undefined || targets.length === 0) {
+        const source = shownIndex(selectedId);
+        const targets = source < 0
+          ? []
+          : (similarGames ?? []).map(({ id }) => id).filter((id) => shownIndex(id) >= 0);
+        if (selectedId === null || targets.length === 0) {
           if (web && web.fadingSince === null) web.fadingSince = performance.now();
           return;
         }
-        const shown = web && web.fadingSince === null && web.source === source
-          && web.targets.length === targets.length && web.targets.every((d, i) => d === targets[i]);
+        const shown = web && web.fadingSince === null && web.source === selectedId
+          && web.targets.length === targets.length && web.targets.every((id, i) => id === targets[i]);
         if (shown) return;
 
-        web = { source, targets, startedAt: performance.now(), fadingSince: null };
-        if (userMoves !== movesAtSelection) return;
+        web = { source: selectedId, targets, startedAt: performance.now(), fadingSince: null };
+        const cameraIsFree = userMoves === movesAtSelection && state.kind === 'rest';
+        if (!cameraIsFree) return;
         // Frame a box centred on the selected game, wide enough to reach its
         // farthest similar game on each axis, so the game stays in the middle
         // of the visible map instead of wherever it falls in its web.
-        const cx = data.xs[source], cy = data.ys[source];
-        const reachX = Math.max(...targets.map((d) => Math.abs(data.xs[d] - cx)));
-        const reachY = Math.max(...targets.map((d) => Math.abs(data.ys[d] - cy)));
+        const cx = geometry.xs[source], cy = geometry.ys[source];
+        const ends = targets.map(shownIndex);
+        const reachX = Math.max(...ends.map((d) => Math.abs(geometry.xs[d] - cx)));
+        const reachY = Math.max(...ends.map((d) => Math.abs(geometry.ys[d] - cy)));
         animateTo(
           viewForBox(
-            cx - reachX, cy - reachY, cx + reachX, cy + reachY,
-            visibleStrip(obscured), WEB_PADDING, clampZoom,
+            [cx - reachX, cy - reachY, cx + reachX, cy + reachY],
+            { ...visibleStrip(obscured), height }, WEB_PADDING, clampZoom,
           ),
           GLIDE_MS,
           easeInOut,
         );
       },
-      setGenre(genre) {
-        for (let d = 0; d < n; d++) data.fades[d] = matchesGenre(gameAt(d), genre) ? 1 : GENRE_FADE;
-        dots?.updateFades();
+      setGenre(next) {
+        genre = next;
+        applyGenre();
         render();
       },
+      setScene(library, wanted) {
+        const wasOnFullMap = state.kind === 'rest' && state.scene === 'full';
+        const replaced = library !== shownLibrary;
+        if (replaced) rebuild(library);
+        const scene: MapScene = model.library ? wanted : 'full';
+        const lostMovedDots = replaced && !wasOnFullMap;
+        if (lostMovedDots) {
+          showAtRest(scene);
+          return;
+        }
+        if (replaced) render();
+        const heading = state.kind === 'rest' ? state.scene : state.transition.to;
+        if (scene !== heading) switchTo(scene);
+      },
+      setHighlight(on) {
+        highlight = on;
+        render();
+      },
+      skipTransition,
       render,
     };
 
     return () => {
+      if (state.kind === 'switching') onTransitionChangeRef.current(false);
       observer.disconnect();
       cancelAnimationFrame(frame);
       stopAnimation();
@@ -787,13 +830,19 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
   // game's similar games arrive.
   useEffect(() => {
     selectedIdRef.current = selectedId;
-    controllerRef.current?.setWeb(selectedId, similarGames, { left: obscuredLeft, right: obscuredRight });
-    controllerRef.current?.render();
-  }, [games, selectedId, similarGames, obscuredLeft, obscuredRight]);
+    const controller = controllerRef.current;
+    controller?.setScene(library, scene);
+    controller?.setWeb(selectedId, similarGames, { left: obscuredLeft, right: obscuredRight });
+    controller?.render();
+  }, [games, library, scene, selectedId, similarGames, obscuredLeft, obscuredRight]);
 
   useEffect(() => {
     controllerRef.current?.setGenre(selectedGenre);
   }, [games, selectedGenre]);
+
+  useEffect(() => {
+    controllerRef.current?.setHighlight(highlightLibrary);
+  }, [games, highlightLibrary]);
 
   // main.tsx switches the CSS variables before React re-renders, so they are current here.
   useEffect(() => {
@@ -822,6 +871,9 @@ export default function GameMap({ games, selectedId, similarGames, obscuredLeft,
       },
       focusGame(id, obscured) {
         controllerRef.current?.focusGame(id, { left: obscured?.left ?? 0, right: obscured?.right ?? 0 });
+      },
+      skipTransition() {
+        controllerRef.current?.skipTransition();
       },
       focus() {
         containerRef.current?.focus();

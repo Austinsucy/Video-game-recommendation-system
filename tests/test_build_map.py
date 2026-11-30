@@ -13,13 +13,13 @@ from pipeline.build_map import (
     assign_clusters,
     build_map,
     main,
-    layout_2d,
     neighbors_kept_on_map,
     nearest_neighbors,
-    separate_collisions,
 )
-from pipeline.config import alias_lookup, load_config
-from pipeline.vectorize import TagCorpus, load_corpus
+from pipeline import layout as layout_module
+from pipeline.layout import layout_2d, layout_subset, separate_collisions
+from pipeline.config import CON3_MAX_GAMES, alias_lookup, load_config, vectorization_params
+from pipeline.vectorize import TagCorpus, load_corpus, vectorize
 from tests.conftest import N_GAMES, no_features, order_from_votes
 
 N_TAGS = 12
@@ -190,9 +190,9 @@ def test_real_database_dry_build_validates():
     # test/full-90k-database only: a full-catalogue build embeds ~90,000
     # descriptions and runs t-SNE on ~73,000 games, which takes minutes. Run it
     # with `python -m pipeline.build_map` instead of on every test run.
-    if len(corpus.game_ids) > publish.MAX_GAMES:
+    if len(corpus.game_ids) > CON3_MAX_GAMES:
         pytest.skip(
-            f"{len(corpus.game_ids):,} games is over {publish.MAX_GAMES:,} (CON 3); "
+            f"{len(corpus.game_ids):,} games is over {CON3_MAX_GAMES:,} (CON 3); "
             "a build this size is too slow for the test suite, run `python -m pipeline.build_map`"
         )
     build = build_map(corpus, cfg)
@@ -266,3 +266,49 @@ def test_publish_refuses_a_non_cpu_embedding_build(cfg, monkeypatch, capsys):
     with pytest.raises(SystemExit, match="CPU-built"):
         main(["--publish"])
 
+
+
+def personal_rows(corpus, cfg):
+    vectors = vectorize(corpus, "votes_log", vectorization_params(cfg))
+    return vectors, corpus.game_ids
+
+
+def test_layout_subset_gives_the_same_x_y_twice(corpus, cfg):
+    rows, ids = personal_rows(corpus, cfg)
+    first = layout_subset(rows, ids, cfg["layout"], cfg["random_seed"], 10)
+    second = layout_subset(rows, ids, cfg["layout"], cfg["random_seed"], 10)
+    assert np.round(first, 6).tolist() == np.round(second, 6).tolist()
+
+
+def test_layout_subset_of_one_game_is_the_origin():
+    out = layout_subset(np.ones((1, 4)), np.array([7]), load_config()["layout"], 42, 50)
+    assert out.tolist() == [[0.0, 0.0]]
+
+
+def test_layout_subset_uses_pca_below_the_cutoff_and_tsne_at_it(corpus, cfg, monkeypatch):
+    rows, ids = personal_rows(corpus, cfg)
+    calls = []
+
+    def spy(vectors, layout, seed):
+        calls.append(len(vectors))
+        return layout_module.pca_layout(vectors, layout, seed)
+
+    monkeypatch.setitem(layout_module.LAYOUTS, "tsne", spy)
+    layout_subset(rows, ids, cfg["layout"], cfg["random_seed"], N_GAMES + 1)
+    assert calls == []
+    layout_subset(rows, ids, cfg["layout"], cfg["random_seed"], N_GAMES)
+    assert calls == [N_GAMES]
+
+
+def test_layout_subset_separates_identical_vectors(cfg):
+    rows = np.vstack([np.tile([1.0, 0.0, 0.0], (4, 1)), [[0.0, 1.0, 0.0]], [[0.0, 0.0, 1.0]]])
+    out = layout_subset(rows, np.arange(1, 7), cfg["layout"], cfg["random_seed"], 50)
+    gaps = np.hypot(*(out[:, None, :] - out[None, :, :]).transpose(2, 0, 1))
+    assert gaps[np.triu_indices(6, 1)].min() >= cfg["layout"]["collision_min_distance"]
+
+
+def test_layout_subset_fits_the_coordinate_extent(corpus, cfg):
+    rows, ids = personal_rows(corpus, cfg)
+    out = layout_subset(rows, ids, cfg["layout"], cfg["random_seed"], 10)
+    slack = cfg["layout"]["collision_min_distance"] * 5
+    assert np.abs(out).max() <= cfg["layout"]["coordinate_extent"] + slack

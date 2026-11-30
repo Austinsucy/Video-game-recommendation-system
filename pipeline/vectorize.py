@@ -44,7 +44,7 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from backend.app.db import DB_PATH
-from pipeline.config import ARTIFACTS_DIR, TEXT_FIELDS, alias_lookup, map_raw_tag
+from pipeline.config import ARTIFACTS_DIR, TEXT_FIELDS, alias_lookup, map_raw_tag, vectorization_params
 
 NEIGHBOR_BLOCK = 512
 SIMILARITY_DECIMALS = 10  # ties are decided by game_id, so last-bit float noise must not matter
@@ -416,6 +416,25 @@ def vectorize(corpus: TagCorpus, method: str, params: Params) -> np.ndarray:
             f"unknown vectorization method {method!r}; valid methods: {sorted(METHODS)}"
         )
     return _unit(METHODS[method](corpus, params))
+
+
+def positioned_vectors(corpus: TagCorpus, cfg: dict) -> tuple[np.ndarray, np.ndarray]:
+    """(game_ids, vectors) of the games that get a map position."""
+    vectors = vectorize(corpus, cfg["vectorization"]["method"], vectorization_params(cfg))
+    kept = np.flatnonzero(np.linalg.norm(vectors, axis=1) > 0)
+    return corpus.game_ids[kept].astype(np.int64), vectors[kept]
+
+
+def corpus_hash(corpus: TagCorpus) -> str:
+    """Fingerprint of the exact data the vectors were built from."""
+    digest = hashlib.sha256()
+    digest.update(corpus.game_ids.tobytes())
+    digest.update(corpus.votes.tobytes())
+    digest.update(corpus.order.tobytes())
+    digest.update(json.dumps([corpus.titles, corpus.tags, corpus.descriptions]).encode())
+    digest.update(corpus.features.strength.tobytes())
+    digest.update(json.dumps([corpus.features.categories, corpus.features.names]).encode())
+    return digest.hexdigest()
 
 
 def neighbor_indices(vectors: np.ndarray, k: int, block_size: int = NEIGHBOR_BLOCK) -> np.ndarray:
