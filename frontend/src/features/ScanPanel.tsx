@@ -18,8 +18,8 @@ export default function ScanPanel({ scan, onClose }: ScanPanelProps) {
       summary={`Scan picks a random game every ${seconds} seconds, centres the map on it and opens its information until you stop it. With a genre filter on, it only picks games in that genre. Choosing a game yourself, closing the game information or closing this panel also stops it.`}
       onClose={onClose}
     >
-      <div className="scan-controls">
-        <p className="scan-pool">
+      <div className="panel-controls">
+        <p className="panel-note">
           {scan.genre ? `Picking from ${count} ${scan.genre} games` : `Picking from all ${count} games`}
         </p>
 
@@ -48,7 +48,7 @@ export default function ScanPanel({ scan, onClose }: ScanPanelProps) {
           </div>
         )}
 
-        <p className="scan-status" role="status">
+        <p className="panel-status" role="status">
           {scan.running && scan.current && <>Showing <strong>{scan.current.title}</strong></>}
           {!scan.running && scan.current && <>Stopped on <strong>{scan.current.title}</strong></>}
         </p>

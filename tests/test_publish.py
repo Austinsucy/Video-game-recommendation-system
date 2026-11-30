@@ -9,7 +9,8 @@ import pytest
 from sqlalchemy import func, select
 
 from backend.app.models import Game, MapGame, MapVersion
-from pipeline.publish import MAX_GAMES, MapValidationError, mark_failed, publish_map
+from pipeline.config import CON3_MAX_GAMES
+from pipeline.publish import MapValidationError, mark_failed, publish_map
 from tests.conftest import N_GAMES, make_clusters, make_neighbors, make_positions
 
 # 15 games, so every game can have 10 neighbours and still have spares.
@@ -102,7 +103,7 @@ def seed_games(factory, ids):
 
 def test_cap_is_enforced(factory):
     """CON 3 caps us at 1100 games until performance is re-tested."""
-    ids = list(range(1, MAX_GAMES + 2))
+    ids = list(range(1, CON3_MAX_GAMES + 2))
     seed_games(factory, ids)
     with pytest.raises(MapValidationError, match="cap"):
         publish(factory, "v1", positions=make_positions(ids), neighbors=[])
@@ -110,9 +111,9 @@ def test_cap_is_enforced(factory):
 
 def test_a_raised_cap_lets_a_bigger_map_through(factory):
     """CON 3 allows more than 1,100 games once PERF 1-3 are retested; max_map_games sets the cap."""
-    ids = list(range(1, MAX_GAMES + 2))
+    ids = list(range(1, CON3_MAX_GAMES + 2))
     seed_games(factory, ids)
-    publish(factory, "v1", positions=make_positions(ids), neighbors=[], max_games=MAX_GAMES + 1)
+    publish(factory, "v1", positions=make_positions(ids), neighbors=[], max_games=CON3_MAX_GAMES + 1)
     assert active(factory) == ["v1"]
 
 

@@ -1,3 +1,4 @@
+import { API_BASE_URL, isNumber, isRecord, isString, listOf, orNull } from './api';
 import { getMapDatabase } from './mapDatabase';
 
 export interface GameSummary {
@@ -109,29 +110,16 @@ async function readMap(): Promise<MapData> {
   return { version, games };
 }
 
-const API_BASE_URL: string =
-  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
-
-const isString = (value: unknown): value is string => typeof value === 'string';
-const isNumber = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value);
-const orNull = <T>(value: unknown, is: (v: unknown) => v is T): value is T | null =>
-  value === null || is(value);
-const listOf = <T>(value: unknown, is: (v: unknown) => v is T): value is T[] =>
-  Array.isArray(value) && value.every(is);
-
 function isGameSummary(value: unknown): value is GameSummary {
-  if (typeof value !== 'object' || value === null) return false;
-  const v = value as Record<string, unknown>;
-  return isNumber(v.id) && isString(v.title);
+  return isRecord(value) && isNumber(value.id) && isString(value.title);
 }
 
 function parseGameDetails(value: unknown): GameDetails | null {
-  if (typeof value !== 'object' || value === null) return null;
+  if (!isRecord(value)) return null;
   const {
     id, coverUrl, releaseYear, description, tags, platforms,
     rating, ratingMax, averagePlaytimeHours, storeUrl, similarGames,
-  } = value as Record<string, unknown>;
+  } = value;
   if (
     !isNumber(id) ||
     !orNull(coverUrl, isString) ||

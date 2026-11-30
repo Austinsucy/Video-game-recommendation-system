@@ -1,5 +1,6 @@
 import type { MapGame } from '../services/gameService';
 import type { FeatureId } from './features';
+import type { LibraryView } from './libraryView';
 import GenresPanel from './GenresPanel';
 import HelpPanel from './HelpPanel';
 import LegendPanel from './LegendPanel';
@@ -8,13 +9,19 @@ import SaveSharePanel from './SaveSharePanel';
 import ScanPanel from './ScanPanel';
 import SteamLibraryPanel from './SteamLibraryPanel';
 import type { ScanState } from './useScan';
+import type { SteamLibraryState } from './useSteamLibrary';
 
 interface FeaturePanelHostProps {
   feature: FeatureId;
   games: MapGame[];
-  /** Every genre in the map, sorted. */
+  /** Every genre on the map on screen, sorted. */
   genres: string[];
   scan: ScanState;
+  steam: SteamLibraryState;
+  mapFailed: boolean;
+  libraryView: LibraryView;
+  onLeaveLibraryView: () => void;
+  onClearLibrary: () => void;
   onClose: () => void;
   selectedGenre: string;
   onGenreChange: (genre: string) => void;
@@ -27,6 +34,11 @@ export default function FeaturePanelHost({
   games,
   genres,
   scan,
+  steam,
+  mapFailed,
+  libraryView,
+  onLeaveLibraryView,
+  onClearLibrary,
   onClose,
   selectedGenre,
   onGenreChange,
@@ -56,7 +68,16 @@ export default function FeaturePanelHost({
       return <SaveSharePanel onClose={onClose} />;
 
     case 'steam':
-      return <SteamLibraryPanel onClose={onClose} />;
+      return (
+        <SteamLibraryPanel
+          steam={steam}
+          mapFailed={mapFailed}
+          libraryView={libraryView}
+          onLeaveLibraryView={onLeaveLibraryView}
+          onClear={onClearLibrary}
+          onClose={onClose}
+        />
+      );
 
     case 'help':
       return <HelpPanel onClose={onClose} onStartTour={onStartTour} />;

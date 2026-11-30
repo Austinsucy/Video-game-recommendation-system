@@ -7,15 +7,31 @@ import os
 from collections.abc import Iterator
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Path
+from fastapi import Depends, FastAPI, HTTPException, Path, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.db import ReadOnlySessionLocal
+from backend.app.env import load_env_file
+from backend.app.library import (
+    ErrorKind,
+    LibraryError,
+    LibrarySettings,
+    SteamClient,
+    import_library,
+    lay_out_library,
+    library_settings,
+    steam_client,
+)
 from backend.app.models import Feature, Game, GameFeature, MapNeighbor, MapVersion
+
+load_env_file()
 
 
 class ApiModel(BaseModel):
@@ -42,12 +58,50 @@ class GameDetails(ApiModel):
     similar_games: list[SimilarGame]
 
 
+class SteamLibraryRequest(ApiModel):
+    steam_id: str
+
+
+class LibraryCounts(ApiModel):
+    owned: int
+    on_map: int
+    off_map: int
+    not_in_dataset: int
+
+
+class LibraryGame(ApiModel):
+    game_id: int
+    minutes: int
+
+
+class SteamLibraryResponse(ApiModel):
+    games: list[LibraryGame]
+    counts: LibraryCounts
+
+
+class LibraryMapRequest(ApiModel):
+    game_ids: list[Annotated[int, Field(ge=1, le=2**63 - 1)]]
+
+
+class Position(ApiModel):
+    game_id: int
+    x: float
+    y: float
+
+
+class LibraryMapResponse(ApiModel):
+    map_version: str
+    positions: list[Position]
+
+
 def get_session() -> Iterator[Session]:
     with ReadOnlySessionLocal() as session:
         yield session
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
+SettingsDep = Annotated[LibrarySettings, Depends(library_settings)]
+SteamDep = Annotated[SteamClient, Depends(steam_client)]
 
 # SQLite integers stop at 2**63 - 1; a larger id would fail inside the driver.
 GameId = Annotated[int, Path(ge=1, le=2**63 - 1)]
@@ -72,8 +126,52 @@ app.add_middleware(
         ).split(",")
         if origin.strip()
     ],
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
+
+
+@app.exception_handler(LibraryError)
+def library_refused(_request: Request, exc: LibraryError) -> JSONResponse:
+    return JSONResponse({"detail": {"kind": exc.kind, "message": exc.message}}, status_code=exc.status)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    """FastAPI's default 422 echoes the request input, and on /library that is a Steam ID (SEC 4)."""
+    path = request.url.path
+    if path.startswith("/library/"):
+        kind = ErrorKind.INVALID_ID if path == "/library/steam" else ErrorKind.INVALID_REQUEST
+        return library_refused(request, LibraryError(kind))
+    return await request_validation_exception_handler(request, exc)
+
+
+@app.post("/library/steam")
+def steam_library(
+    body: SteamLibraryRequest, session: SessionDep, steam: SteamDep, settings: SettingsDep
+) -> SteamLibraryResponse:
+    imported = import_library(body.steam_id, session, steam, settings)
+    match = imported.match
+    return SteamLibraryResponse(
+        games=[LibraryGame(game_id=g.game_id, minutes=g.minutes) for g in imported.games],
+        counts=LibraryCounts(
+            owned=match.owned,
+            on_map=len(match.on_map),
+            off_map=len(match.off_map),
+            not_in_dataset=len(match.not_in_dataset),
+        ),
+    )
+
+
+@app.post("/library/map")
+def library_map(
+    body: LibraryMapRequest, session: SessionDep, settings: SettingsDep
+) -> LibraryMapResponse:
+    layout = lay_out_library(body.game_ids, session, settings)
+    return LibraryMapResponse(
+        map_version=layout.map_version,
+        positions=[Position(game_id=g, x=x, y=y) for g, x, y in layout.positions],
+    )
 
 
 @app.get("/games/{game_id}")

@@ -11,8 +11,7 @@ numbers. For each build, every method in DEFAULT_METHODS vectorizes the full
 corpus, games with no vector are left out, and the map is built by
 pipeline.build_map, so the lab shows exactly what the pipeline produces.
 --text-field and --device override the config for this run only. Nothing here
-touches the published map. Collision spreading is applied only to builds within
-publish.MAX_GAMES; above the cap the 1-unit spacing cannot be met.
+touches the published map.
 
 Shape of the data:
     Run     one (build, method): the rows that have a vector, top-10 neighbours
@@ -37,7 +36,6 @@ from pathlib import Path
 import numpy as np
 
 from pipeline import compare_vectors as C
-from pipeline import publish
 from pipeline.build_map import build_map_from_vectors
 from pipeline.config import ARTIFACTS_DIR, EMBEDDING_DEVICES, TEXT_FIELDS, load_config, vectorization_params
 from pipeline.vectorize import TEXT_METHODS, TagCorpus, load_corpus_for, vectorize
@@ -117,8 +115,7 @@ def run_method(
     valid = np.flatnonzero(np.linalg.norm(vectors, axis=1) > 0)
     kept = vectors[valid]
     k = cfg["layout"]["neighbor_count"]
-    spread = len(valid) <= publish.MAX_GAMES
-    made = build_map_from_vectors(kept, corpus.game_ids[valid], cfg, spread_collisions=spread)
+    made = build_map_from_vectors(kept, corpus.game_ids[valid], cfg)
 
     # neighbours come out grouped by game, best first
     local = np.searchsorted(
@@ -139,7 +136,7 @@ def run_method(
         "pairMutual": mutual, "pairOneWay": one_way, "pairsFound": len(found),
         "genreJaccard": C.mean_genre_jaccard(local, [build.genres[i] for i in valid], C.GENRE_K),
         "keptTsne": made.neighbors_kept_on_map,
-        "collisionsSpread": spread,
+        "collisionsSpread": made.collisions_spread,
         "space": "none" if tag_weights is None else "tags",
     }
     tag_idx = tag_w = None

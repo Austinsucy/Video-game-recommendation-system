@@ -77,10 +77,10 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     title: 'Steam Library',
-    body: 'Enter a public Steam ID to see the games you own on the map and get recommendations from them. *We will never ask you for your password*',
+    body: 'Enter a public Steam ID to see only the games you own, laid out on their own My library map. Full map brings every game back. We never ask for your password.',
     target: button('steam'),
     placement: 'bottom',
-    status: 'planned',
+    status: 'available',
   },
   {
     title: 'Zoom and reset',

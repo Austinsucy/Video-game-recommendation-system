@@ -1,22 +1,114 @@
 import Button from '@mui/material/Button';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
-import FeaturePanel, { PlannedControls } from './FeaturePanel';
+import { useState, type FormEvent } from 'react';
+import FeaturePanel from './FeaturePanel';
+import { LEAVE_LABEL, type LibraryView } from './libraryView';
+import type { SteamLibraryState } from './useSteamLibrary';
 
-export default function SteamLibraryPanel({ onClose }: { onClose: () => void }) {
+interface SteamLibraryPanelProps {
+  steam: SteamLibraryState;
+  mapFailed: boolean;
+  libraryView: LibraryView;
+  onLeaveLibraryView: () => void;
+  onClear: () => void;
+  onClose: () => void;
+}
+
+export default function SteamLibraryPanel({
+  steam,
+  mapFailed,
+  libraryView,
+  onLeaveLibraryView,
+  onClear,
+  onClose,
+}: SteamLibraryPanelProps) {
+  const [steamId, setSteamId] = useState('');
+  const { counts, busy, mapReady } = steam;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (steamId.trim() && !busy) steam.load(steamId.trim());
+  }
+
   return (
     <FeaturePanel
       title="Steam Library"
       requirement="SI 1"
-      status="planned"
-      summary="Enter a public Steam ID to show the games you own on the map and get recommendations from them. The site never asks for a password."
+      status="available"
+      summary="Enter your Steam ID to see only the games you own, laid out on their own map. Your Steam game details must be set to public. The site never asks for a password or email."
       onClose={onClose}
     >
-      <PlannedControls>
-        <TextField size="small" fullWidth disabled label="Steam ID" />
+      <form className="panel-controls" onSubmit={submit}>
+        <TextField
+          size="small"
+          fullWidth
+          label="Steam ID or profile link"
+          helperText="Your Steam ID, custom profile name, or profile link. Not a password or email."
+          value={steamId}
+          onChange={(event) => setSteamId(event.target.value)}
+          disabled={busy !== null}
+          autoComplete="off"
+          slotProps={{ htmlInput: { spellCheck: false, autoCapitalize: 'off' } }}
+        />
         <div className="panel-actions">
-          <Button variant="contained" size="small" disabled disableElevation>Load library</Button>
+          <Button
+            type="submit"
+            variant="contained"
+            size="small"
+            disableElevation
+            disabled={busy !== null || !mapReady || !steamId.trim()}
+          >
+            Load library
+          </Button>
         </div>
-      </PlannedControls>
+      </form>
+
+      <p className="panel-status" role="status">
+        {!mapReady && (mapFailed
+          ? "The map couldn't load. Reload the page, then try again."
+          : 'The map is still loading.')}
+        {busy === 'steam' && 'Getting your library from Steam…'}
+        {busy === 'layout' && 'Laying out your map…'}
+      </p>
+      {steam.error && <p className="panel-status" role="alert">{steam.error}</p>}
+
+      {counts && (
+        <div className="panel-controls">
+          <p className="panel-note">
+            {counts.owned.toLocaleString()} games owned, {counts.onMap.toLocaleString()} on the map,{' '}
+            {(counts.offMap + counts.notInDataset).toLocaleString()} not on the map.
+            {steam.savedCount < counts.onMap &&
+              ` Your ${steam.savedCount.toLocaleString()} most played games are shown.`}
+          </p>
+          <div className="panel-actions">
+            {libraryView === 'full' ? (
+              <Button size="small" variant="outlined" disabled={busy !== null || !mapReady} onClick={steam.show}>
+                Show my library
+              </Button>
+            ) : (
+              <Button size="small" onClick={onLeaveLibraryView}>{LEAVE_LABEL[libraryView]}</Button>
+            )}
+            <Button size="small" onClick={onClear}>Clear saved library</Button>
+          </div>
+          <FormControlLabel
+            className="panel-switch"
+            label="Highlight my games"
+            disabled={steam.scene === 'library'}
+            control={(
+              <Switch
+                size="small"
+                checked={steam.highlight}
+                onChange={(event) => steam.setHighlight(event.target.checked)}
+              />
+            )}
+          />
+          <p className="planned-note">
+            Your library is saved in this browser only. Your Steam ID is not saved.
+          </p>
+        </div>
+      )}
     </FeaturePanel>
   );
 }

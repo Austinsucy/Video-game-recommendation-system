@@ -15,11 +15,12 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS_DIR = REPO_ROOT / "data" / "artifacts"
 MAP_DB_PATH = REPO_ROOT / "data" / "map.db"
 _HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
-LAYOUT_METHODS = ("pca", "tsne")  # pipeline/build_map.py LAYOUTS
+LAYOUT_METHODS = ("pca", "tsne")  # pipeline/layout.py LAYOUTS
 TEXT_FIELDS = ("description", "long_description")  # games columns the description methods can embed
 EMBEDDING_DEVICES = ("cpu", "cuda")
 VERSION_ID = re.compile(r"[A-Za-z0-9._-]+")
 CONFIG_PATH = REPO_ROOT / "config" / "map_config.yaml"
+CON3_MAX_GAMES = 1100  # CON 3: the size PERF 1-3 were tested at. Maps within it get collision spreading, and personal maps stay within it.
 
 
 class ConfigError(ValueError):
@@ -83,7 +84,7 @@ def validate_config(cfg: dict) -> None:
     """Fail loudly on a malformed config rather than importing bad data."""
     for key in ("map_version", "dataset", "selection", "fields",
                 "category_weights", "vocabulary", "aliases", "vectorization",
-                "layout"):
+                "layout", "personal_map"):
         if key not in cfg:
             raise ConfigError(f"config is missing required section: {key}")
 
@@ -131,6 +132,23 @@ def validate_config(cfg: dict) -> None:
 
     _validate_vectorization(cfg["vectorization"])
     _validate_layout(cfg["layout"], cluster_count)
+    _validate_personal_map(cfg["personal_map"])
+
+
+def _validate_personal_map(section) -> None:
+    if not isinstance(section, dict):
+        raise ConfigError("personal_map must be a mapping")
+    max_games, tsne_min = section.get("max_games"), section.get("tsne_min_games")
+    if not (_is_int(tsne_min) and _is_int(max_games) and 2 <= tsne_min <= max_games <= CON3_MAX_GAMES):
+        raise ConfigError(
+            f"personal_map needs integers with 2 <= tsne_min_games <= max_games <= {CON3_MAX_GAMES}"
+        )
+    timeout = section.get("steam_timeout_seconds")
+    if not (_is_number(timeout) and math.isfinite(timeout) and timeout > 0):
+        raise ConfigError("personal_map.steam_timeout_seconds must be a finite positive number")
+    for key in ("layout_threads", "max_concurrent_layouts", "max_concurrent_imports"):
+        if not (_is_int(section.get(key)) and section[key] >= 1):
+            raise ConfigError(f"personal_map.{key} must be an integer >= 1")
 
 
 def validate_category_weights(weights) -> None:

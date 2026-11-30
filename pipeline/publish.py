@@ -30,8 +30,8 @@ from sqlalchemy import func, select, update
 
 from backend.app.db import SessionLocal
 from backend.app.models import Cluster, Game, MapGame, MapNeighbor, MapVersion
+from pipeline.config import CON3_MAX_GAMES
 
-MAX_GAMES = 1100        # CON 3. Above this we would need to retest performance.
 MIN_NEIGHBORS = 10      # our scrum doc asks for 10 to 15 per game
 MAX_NEIGHBORS = 15
 
@@ -45,7 +45,7 @@ class MapValidationError(ValueError):
     """
 
 
-def validate(clusters, positions, neighbors, known_game_ids: set[int], *, max_games: int = MAX_GAMES) -> None:
+def validate(clusters, positions, neighbors, known_game_ids: set[int], *, max_games: int = CON3_MAX_GAMES) -> None:
     """Check a map thoroughly before any of it is written.
 
     Everything here is checked in Python rather than left to the database,
@@ -58,7 +58,7 @@ def validate(clusters, positions, neighbors, known_game_ids: set[int], *, max_ga
     if len(positions) > max_games:
         raise MapValidationError(
             f"{len(positions)} games is over the {max_games}-game cap (max_map_games). "
-            f"CON 3 needs PERF 1-3 retested before a map goes over {MAX_GAMES}."
+            f"CON 3 needs PERF 1-3 retested before a map goes over {CON3_MAX_GAMES}."
         )
 
     # --- clusters ---
@@ -140,7 +140,7 @@ def publish_map(
     dataset_hash: str | None = None,
     config_snapshot: dict | None = None,
     feature_artifact_ref: str | None = None,
-    max_games: int = MAX_GAMES,
+    max_games: int = CON3_MAX_GAMES,
     session_factory=SessionLocal,
 ) -> None:
     """Validate a map, write it, and switch it live. All or nothing.
