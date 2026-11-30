@@ -26,7 +26,7 @@ export function readPalette(element: Element): MapPalette {
 
 export type Rgb = [red: number, green: number, blue: number];
 
-/** A #rrggbb colour as three values from 0 to 1. */
+/** A #rrggbb color as three values from 0 to 1. */
 export function hexToRgb(hex: string): Rgb {
   const value = parseInt(hex.slice(1), 16);
   return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];

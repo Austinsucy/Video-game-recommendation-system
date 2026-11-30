@@ -47,8 +47,8 @@ export const DOT_OPACITY = 0.55;
 /** Opacity multiplier for games a filter or the library highlight sets back. */
 export const FADED_OPACITY = 0.12;
 const MIN_RADIUS = 0.7; // smaller GPU points can vanish
-// A highlighted game gets a ring and a minimum size as well as full colour, so
-// the highlight does not rely on colour (ACC 3).
+// A highlighted game gets a ring and a minimum size as well as full color, so
+// the highlight does not rely on color (ACC 3).
 const HIGHLIGHT_MIN_RADIUS = 3.5;
 const RING_WIDTH = 1.25;
 const DOT_FADE_SHARE = 0.5;
