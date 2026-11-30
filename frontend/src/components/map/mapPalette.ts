@@ -1,4 +1,4 @@
-// Canvas colours come from the --map-* CSS variables in app.css, so they
+// Canvas colors come from the --map-* CSS variables in app.css, so they
 // follow light and dark mode.
 export interface MapPalette {
   text: string;
