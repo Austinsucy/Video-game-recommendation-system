@@ -81,6 +81,7 @@ const WEB_GROW_MS = 420; // each line's growth
 const WEB_STAGGER_MS = 22; // delay between one line starting and the next
 const WEB_FADE_MS = 150;
 const WEB_DIM = 0.6; // how much a selection dims the map, its dots and its labels (0 to 1)
+const WEB_LABELS = 6; // most similar games labelled at the end of their line
 const GLIDE_MS = 900; // the slower camera move to a game or its web
 const ZOOM_STEP = 1.5; // per +/− key press or button click
 // Wheel zoom per pixel of scroll. Trackpad pinches arrive as Ctrl+wheel
@@ -564,6 +565,40 @@ export default function GameMap({
         tips.push({ d, box, textX, y, weight });
       }
 
+      // The most similar games get a label once their line reaches them, so
+      // the web says where it points. Up to WEB_LABELS, most similar first,
+      // skipping any that would overlap a label already placed. They claim
+      // their space before the region and popular labels.
+      const webLabelled = new Set<number>();
+      if (web && dimmed > 0) {
+        const elapsed = reducedMotion.matches ? Infinity : performance.now() - web.startedAt;
+        ctx.font = font(12, 600);
+        ctx.globalAlpha = dimmed;
+        for (const [rank, id] of web.targets.entries()) {
+          if (webLabelled.size >= WEB_LABELS) break;
+          const d = shownIndex(id);
+          if (d < 0 || d === hovered || elapsed < rank * WEB_STAGGER_MS + WEB_GROW_MS) continue;
+          const x = geometry.xs[d] * zoom + panX;
+          const y = geometry.ys[d] * zoom + panY;
+          if (x < 0 || x > width || y < 0 || y > labelBottom) continue;
+          const r = Math.max(radius * geometry.scales[d], 3) + 1;
+          const title = model.gameAt(d).title;
+          const textWidth = ctx.measureText(title).width;
+          let textX = x + r + 5;
+          if (textX + textWidth + 4 > width) textX = x - r - 5 - textWidth; // flip left at the edge
+          const box: Box = [textX - 2, y - 8, textX + textWidth + 2, y + 8];
+          if (box[3] > labelBottom || overlaps(box, placed)) continue;
+          placed.push(box);
+          webLabelled.add(d);
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = colors.halo;
+          ctx.strokeText(title, textX, y);
+          ctx.fillStyle = colors.text;
+          ctx.fillText(title, textX, y);
+        }
+        ctx.globalAlpha = 1;
+      }
+
       drawRegions(ctx, colors, placed, labelBottom, dimmedAlpha);
 
       const limit = view.zoom > fitZoom * 1.05 ? LABELS_ZOOMED : LABELS_OVERVIEW;
@@ -572,7 +607,7 @@ export default function GameMap({
       let taken = 0;
       for (const d of geometry.bySize) {
         if (taken >= limit) break;
-        if (d === selected || d === hovered || d < firstLabelled || fades[d] < 1) continue;
+        if (d === selected || d === hovered || webLabelled.has(d) || d < firstLabelled || fades[d] < 1) continue;
         const x = geometry.xs[d] * zoom + panX;
         const y = geometry.ys[d] * zoom + panY;
         if (x < 0 || y < 0 || x > width || y > labelBottom) continue;
