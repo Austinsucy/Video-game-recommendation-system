@@ -1,4 +1,4 @@
-import '@fontsource/outfit/600.css';
+import '@fontsource/lexend/600.css';
 import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
 import { matchesGenre } from '../../features/genreFilter';
 import type { GameSummary, MapGame } from '../../services/gameService';
@@ -105,12 +105,11 @@ const STATUS_LINE_HEIGHT = 36; // keep labels clear of the .map-status line
 // labels take over.
 const REGION_FULL = 1.4;
 const REGION_GONE = 3;
-// Region labels are larger, lighter and spaced wider than game labels, and
-// take their cluster's color, so they read as areas rather than places.
-const REGION_FONT = '600 16px "Outfit", "Segoe UI", system-ui, sans-serif';
-const REGION_LETTER_SPACING = '2px';
+// Region labels use their own typeface (Lexend) and their cluster's color,
+// larger than game labels, so they read as areas rather than places.
+const REGION_FONT = '600 17px "Lexend", "Segoe UI", system-ui, sans-serif';
 const REGION_OPACITY = 0.88;
-const REGION_LINE_HEIGHT = 20;
+const REGION_LINE_HEIGHT = 21;
 const REGION_MAX_WIDTH = 230; // px; longer names wrap onto a second line
 const REGION_SHIFTS = [0, -22, 22, -44, 44]; // px tried, in order, when a region label would overlap another
 
@@ -505,7 +504,6 @@ export default function GameMap({
 
       ctx.save();
       ctx.font = REGION_FONT;
-      ctx.letterSpacing = REGION_LETTER_SPACING;
       ctx.textAlign = 'center';
       ctx.lineWidth = 2;
       ctx.lineJoin = 'round';
@@ -515,7 +513,7 @@ export default function GameMap({
       for (const anchor of anchors) {
         const x = anchor.x * view.zoom + view.panX;
         const y = anchor.y * view.zoom + view.panY;
-        const lines = regionLines(ctx, anchor.name.toUpperCase());
+        const lines = regionLines(ctx, anchor.name);
         const half = Math.max(...lines.map((line) => ctx.measureText(line).width)) / 2;
         const textHeight = lines.length * REGION_LINE_HEIGHT;
         // Where two regions' spots are close, slide the later label up or
