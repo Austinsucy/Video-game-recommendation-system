@@ -5,6 +5,7 @@ import GameInfoPanel from './components/info/GameInfoPanel';
 import GameMap, { type GameMapHandle, type Obscured } from './components/map/GameMap';
 import MapControls from './components/map/MapControls';
 import TopToolbar from './components/toolbar/TopToolbar';
+import { clusterNamesFor } from './features/clusterLabels';
 import FeaturePanelHost from './features/FeaturePanelHost';
 import { featureButtonId, type FeatureId } from './features/features';
 import { matchesGenre } from './features/genreFilter';
@@ -239,6 +240,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
             obscuredLeft={featurePanelOpen ? panelSpace('--feature-width') : 0}
             obscuredRight={infoPanelOpen ? panelSpace('--info-width') : 0}
             selectedGenre={activeGenre}
+            clusterNames={clusterNamesFor(map.version)}
             onSelectGame={chooseGame}
             onClickBackground={closeInfoPanel}
             themeMode={themeMode}

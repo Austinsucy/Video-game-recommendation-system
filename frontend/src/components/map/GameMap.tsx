@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
 import { matchesGenre } from '../../features/genreFilter';
 import type { GameSummary, MapGame } from '../../services/gameService';
 import type { ThemeMode } from '../../theme';
@@ -7,6 +7,7 @@ import { buildDotModel, type LibraryOverlay, type SceneGeometry } from './dotMod
 import { hexToRgb, readPalette, type MapPalette } from './mapPalette';
 import { baseRadius, labelSize } from './mapScale';
 import { easeInOut, easeOut, glideView, viewForBox, type Box, type View } from './mapView';
+import { regionAnchors, type RegionAnchor } from './regionLabels';
 import {
   REST, sampleTransition, type MapScene, type SceneBlend, type SceneState, type SceneTransition,
 } from './transition';
@@ -61,6 +62,11 @@ interface GameMapProps {
   onClickBackground: () => void;
   /** Games outside this genre are faded and lose their labels; '' shows all (GV 1). */
   selectedGenre: string;
+  /**
+   * Cluster names to write over each cluster's area on the full map when
+   * zoomed out, or null for no region labels (no names for this map version).
+   */
+  clusterNames: ReadonlyMap<number, string> | null;
   /** Redraws the labels and highlights in the new theme's colors. */
   themeMode: ThemeMode;
   ref?: Ref<GameMapHandle>;
@@ -91,6 +97,15 @@ const MIN_HIT_RADIUS = 4;
 const LABELS_OVERVIEW = 25; // most reviewed games labelled at the fitted zoom
 const LABELS_ZOOMED = 40;
 const STATUS_LINE_HEIGHT = 36; // keep labels clear of the .map-status line
+// Region labels (cluster names over their areas) are fully shown up to
+// REGION_FULL x the fitted zoom and gone by REGION_GONE x, where the game
+// labels take over.
+const REGION_FULL = 1.4;
+const REGION_GONE = 3;
+const REGION_FONT_SIZE = 13;
+const REGION_LINE_HEIGHT = 16;
+const REGION_MAX_WIDTH = 190; // px; longer names wrap onto a second line
+const REGION_SHIFTS = [0, -18, 18, -36, 36]; // px tried, in order, when a region label would overlap another
 
 const FONT_FAMILY = '"Inter", "Segoe UI", system-ui, sans-serif';
 
@@ -134,8 +149,11 @@ function overlaps(box: Box, placed: Box[]) {
 
 export default function GameMap({
   games, library, scene, highlightLibrary, onTransitionChange,
-  selectedId, similarGames, obscuredLeft, obscuredRight, selectedGenre, onSelectGame, onClickBackground, themeMode, ref,
+  selectedId, similarGames, obscuredLeft, obscuredRight, selectedGenre, clusterNames,
+  onSelectGame, onClickBackground, themeMode, ref,
 }: GameMapProps) {
+  const regions = useMemo(() => (clusterNames ? regionAnchors(games, clusterNames) : []), [games, clusterNames]);
+  const regionsRef = useRef<RegionAnchor[]>(regions);
   const containerRef = useRef<HTMLDivElement>(null);
   const dotCanvasRef = useRef<HTMLCanvasElement>(null);
   const labelCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -447,6 +465,66 @@ export default function GameMap({
       if (moving && !animation) render();
     }
 
+    // A long name splits at the space nearest its middle, so both lines are similar widths.
+    function regionLines(ctx: CanvasRenderingContext2D, text: string): string[] {
+      if (ctx.measureText(text).width <= REGION_MAX_WIDTH) return [text];
+      const spaces = [...text.matchAll(/ /g)].map((m) => m.index);
+      if (spaces.length === 0) return [text];
+      const split = spaces.reduce((best, i) => (Math.abs(i - text.length / 2) < Math.abs(best - text.length / 2) ? i : best));
+      return [text.slice(0, split), text.slice(split + 1)];
+    }
+
+    // Cluster names over their areas, like regions on a paper map. Only on the
+    // full map, fading out as the user zooms in. They claim their space before
+    // the game labels, which then avoid them.
+    function drawRegions(ctx: CanvasRenderingContext2D, colors: MapPalette, placed: Box[], labelBottom: number) {
+      const anchors = regionsRef.current;
+      if (anchors.length === 0 || geometry !== model.full) return;
+      const zoomRatio = view.zoom / fitZoom;
+      const visible = 1 - (zoomRatio - REGION_FULL) / (REGION_GONE - REGION_FULL);
+      const strength = Math.min(1, visible);
+      if (strength <= 0) return;
+
+      ctx.save();
+      ctx.font = font(REGION_FONT_SIZE, 700);
+      ctx.letterSpacing = '1.5px';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 4;
+      // Faint labels (mostly faded out) no longer push game labels away.
+      const regionBoxes: Box[] = [];
+      for (const anchor of anchors) {
+        const x = anchor.x * view.zoom + view.panX;
+        const y = anchor.y * view.zoom + view.panY;
+        const lines = regionLines(ctx, anchor.name.toUpperCase());
+        const half = Math.max(...lines.map((line) => ctx.measureText(line).width)) / 2;
+        const textHeight = lines.length * REGION_LINE_HEIGHT;
+        // Where two regions' spots are close, slide the later label up or
+        // down a little rather than dropping it.
+        let box: Box | null = null;
+        let top = 0;
+        for (const shift of REGION_SHIFTS) {
+          top = y - textHeight / 2 + shift;
+          const tried: Box = [x - half - 4, top - 2, x + half + 4, top + textHeight + 2];
+          if (tried[2] < 0 || tried[0] > width || tried[3] < 0 || tried[1] > labelBottom) continue;
+          if (overlaps(tried, placed) || overlaps(tried, regionBoxes)) continue;
+          box = tried;
+          break;
+        }
+        if (!box) continue;
+        regionBoxes.push(box);
+        if (strength >= 0.5) placed.push(box);
+        ctx.globalAlpha = 0.92 * strength;
+        lines.forEach((line, i) => {
+          const ly = top + REGION_LINE_HEIGHT * (i + 0.5);
+          ctx.strokeStyle = colors.halo;
+          ctx.strokeText(line, x, ly);
+          ctx.fillStyle = colors.text;
+          ctx.fillText(line, x, ly);
+        });
+      }
+      ctx.restore();
+    }
+
     function drawOverlay(dotView: DotView, colors: MapPalette) {
       const ctx = context!;
       const { zoom, panX, panY } = view;
@@ -475,6 +553,8 @@ export default function GameMap({
         placed.push(box);
         tips.push({ d, box, textX, y, weight });
       }
+
+      drawRegions(ctx, colors, placed, labelBottom);
 
       const limit = view.zoom > fitZoom * 1.05 ? LABELS_ZOOMED : LABELS_OVERVIEW;
       const { fades, memberStart } = model.data;
@@ -843,6 +923,11 @@ export default function GameMap({
   useEffect(() => {
     controllerRef.current?.setHighlight(highlightLibrary);
   }, [games, highlightLibrary]);
+
+  useEffect(() => {
+    regionsRef.current = regions;
+    controllerRef.current?.render();
+  }, [regions]);
 
   // main.tsx switches the CSS variables before React re-renders, so they are current here.
   useEffect(() => {

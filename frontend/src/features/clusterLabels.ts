@@ -19,6 +19,15 @@ const CLUSTER_NAMES: Record<number, string> = {
   11: 'Casual & Miscellaneous',
 };
 
+const NAMES_BY_ID: ReadonlyMap<number, string> = new Map(
+  Object.entries(CLUSTER_NAMES).map(([id, name]) => [Number(id), name]),
+);
+
+/** Every cluster's descriptive name for this map version, or null when none are written for it. */
+export function clusterNamesFor(mapVersion: string | undefined): ReadonlyMap<number, string> | null {
+  return mapVersion === CLUSTER_LABELS_MAP_VERSION ? NAMES_BY_ID : null;
+}
+
 /**
  * A cluster's descriptive name on the map version it was written for, or
  * `fallback` (the name stored in the map database, e.g. "Cluster 7") on any
