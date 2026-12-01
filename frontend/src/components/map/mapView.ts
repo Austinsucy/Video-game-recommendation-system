@@ -17,13 +17,14 @@ export const easeOut = (t: number) => 1 - (1 - t) ** 3;
 export const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 
 /**
- * The view that fits a box of map coordinates into `area`, which starts at
- * the map's top-left corner. `limitZoom` runs before the pan is worked out, so
- * a limited zoom still centres the box.
+ * The view that fits a box of map coordinates into `area`, centred in it.
+ * `area` starts `area.left` px from the map's left edge (0 when left out), so
+ * a box can be centred in the strip between two side panels. `limitZoom` runs
+ * before the pan is worked out, so a limited zoom still centres the box.
  */
 export function viewForBox(
   [left, top, right, bottom]: Box,
-  area: Viewport,
+  area: Viewport & { left?: number },
   padding: number,
   limitZoom = (zoom: number) => zoom,
 ): View {
@@ -36,7 +37,7 @@ export function viewForBox(
   ));
   return {
     zoom,
-    panX: area.width / 2 - ((left + right) / 2) * zoom,
+    panX: (area.left ?? 0) + area.width / 2 - ((left + right) / 2) * zoom,
     panY: area.height / 2 - ((top + bottom) / 2) * zoom,
   };
 }

@@ -2,7 +2,7 @@ import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GameInfoPanel from './components/info/GameInfoPanel';
-import GameMap, { type GameMapHandle } from './components/map/GameMap';
+import GameMap, { type GameMapHandle, type Obscured } from './components/map/GameMap';
 import MapControls from './components/map/MapControls';
 import TopToolbar from './components/toolbar/TopToolbar';
 import FeaturePanelHost from './features/FeaturePanelHost';
@@ -19,9 +19,13 @@ import type { GameDetails, GameSummary, MapData, MapGame } from './services/game
 import type { ThemeMode } from './theme';
 import './app.css';
 
-// .info-panel width plus its margins in app.css. focusGame centres games in
-// the part of the map the panel does not cover.
-const INFO_PANEL_SPACE = 384;
+// Width a floating panel covers: its CSS width variable plus a gap on each
+// side (app.css). Read from CSS so the narrow-window widths apply too. The map
+// centres games in the strip between the panels.
+function panelSpace(widthVariable: '--info-width' | '--feature-width') {
+  const style = getComputedStyle(document.documentElement);
+  return parseFloat(style.getPropertyValue(widthVariable)) + 2 * parseFloat(style.getPropertyValue('--gap'));
+}
 
 interface AppProps {
   themeMode: ThemeMode;
@@ -54,6 +58,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
   const selectedGame = selectedId === null ? null : gameById.get(selectedId) ?? null;
   const selectedGameId = selectedGame?.id ?? null;
   const infoPanelOpen = selectedGame !== null;
+  const featurePanelOpen = activeFeature !== null;
   const genres = useMemo(
     () => [...new Set((games ?? []).flatMap((game) => game.genres))].sort(),
     [games],
@@ -112,14 +117,23 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
     setSelectedId(game.id);
   }, []);
 
+  // Selecting a game always opens the info panel, so leave room for it even
+  // before it has rendered.
+  function obscuredAfterSelect(): Obscured {
+    return {
+      left: featurePanelOpen ? panelSpace('--feature-width') : 0,
+      right: panelSpace('--info-width'),
+    };
+  }
+
   function selectAndLocate(game: MapGame) {
     selectGame(game);
-    mapRef.current?.focusGame(game.id, INFO_PANEL_SPACE);
+    mapRef.current?.focusGame(game.id, obscuredAfterSelect());
   }
 
   // SC 1: scan picks go through selectAndLocate. Choosing a game yourself,
   // closing the info panel or closing the Scan panel stops the scan.
-  const scan = useScan(games, activeGenre || null, selectAndLocate);
+  const scan = useScan(games, activeGenre, selectAndLocate);
 
   function chooseGame(game: MapGame) {
     scan.stop();
@@ -222,7 +236,8 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
             onTransitionChange={setSwitching}
             selectedId={selectedGameId}
             similarGames={visibleDetails?.similarGames}
-            obscuredRight={infoPanelOpen ? INFO_PANEL_SPACE : 0}
+            obscuredLeft={featurePanelOpen ? panelSpace('--feature-width') : 0}
+            obscuredRight={infoPanelOpen ? panelSpace('--info-width') : 0}
             selectedGenre={activeGenre}
             onSelectGame={chooseGame}
             onClickBackground={closeInfoPanel}
