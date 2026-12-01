@@ -1,3 +1,4 @@
+import '@fontsource/outfit/600.css';
 import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
 import { matchesGenre } from '../../features/genreFilter';
 import type { GameSummary, MapGame } from '../../services/gameService';
@@ -106,8 +107,8 @@ const REGION_FULL = 1.4;
 const REGION_GONE = 3;
 // Region labels are larger, lighter and spaced wider than game labels, and
 // take their cluster's color, so they read as areas rather than places.
-const REGION_FONT = '500 16px "Inter", "Segoe UI", system-ui, sans-serif';
-const REGION_LETTER_SPACING = '3px';
+const REGION_FONT = '600 16px "Outfit", "Segoe UI", system-ui, sans-serif';
+const REGION_LETTER_SPACING = '2px';
 const REGION_OPACITY = 0.88;
 const REGION_LINE_HEIGHT = 20;
 const REGION_MAX_WIDTH = 230; // px; longer names wrap onto a second line
@@ -506,7 +507,8 @@ export default function GameMap({
       ctx.font = REGION_FONT;
       ctx.letterSpacing = REGION_LETTER_SPACING;
       ctx.textAlign = 'center';
-      ctx.lineWidth = 4.5;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
       const darkMap = isDark(colors.halo);
       // Faint labels (mostly faded out) no longer push game labels away.
       const regionBoxes: Box[] = [];
@@ -532,11 +534,20 @@ export default function GameMap({
         regionBoxes.push(box);
         if (strength >= 0.5) placed.push(box);
         ctx.globalAlpha = REGION_OPACITY * strength * alpha;
+        // A soft glow in the background color keeps the text readable over
+        // busy dots without the heavy outline a thick stroke gives; a thin
+        // stroke on top keeps the letter edges crisp.
+        const fill = regionTextColor(anchor.color, darkMap);
         lines.forEach((line, i) => {
           const ly = top + REGION_LINE_HEIGHT * (i + 0.5);
+          ctx.shadowColor = colors.halo;
+          ctx.shadowBlur = 8;
+          ctx.fillStyle = colors.halo;
+          ctx.fillText(line, x, ly);
+          ctx.shadowBlur = 0;
           ctx.strokeStyle = colors.halo;
           ctx.strokeText(line, x, ly);
-          ctx.fillStyle = regionTextColor(anchor.color, darkMap);
+          ctx.fillStyle = fill;
           ctx.fillText(line, x, ly);
         });
       }
@@ -990,6 +1001,15 @@ export default function GameMap({
     regionsRef.current = regions;
     controllerRef.current?.render();
   }, [regions]);
+
+  // A canvas does not wait for web fonts, so redraw once the region font has loaded.
+  useEffect(() => {
+    let live = true;
+    document.fonts.load(REGION_FONT).then(() => {
+      if (live) controllerRef.current?.render();
+    }).catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   // main.tsx switches the CSS variables before React re-renders, so they are current here.
   useEffect(() => {
