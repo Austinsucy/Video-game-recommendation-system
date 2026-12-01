@@ -20,12 +20,7 @@
   --error-text: #991b1b;
   --error-bg: #fef2f2;
   --error-border: #fecaca;
-  --planned-text: #92400e;
-  --planned-border: #f0c78a;
-  --planned-bg: #fffbf0;
-  --partial-text: #1e40af;
   --partial-border: #bfd0f8;
-  --partial-bg: #f5f8ff;
   /* Read by GameMap.tsx for the canvas labels and highlights. */
   --map-text: #1f2937;
   --map-muted: #4b5563;
@@ -55,12 +50,7 @@
   --error-text: #fca5a5;
   --error-bg: #2a1617;
   --error-border: #5b2326;
-  --planned-text: #fbbf24;
-  --planned-border: #5c4313;
-  --planned-bg: #2a2210;
-  --partial-text: #93b4ff;
   --partial-border: #2b3d6b;
-  --partial-bg: #18213a;
   --map-text: #e6e8ec;
   --map-muted: #b4bcc8;
   --map-halo: #12151b;
@@ -223,12 +213,6 @@
 }
 .panel-header h2:focus { outline: none; }
 .panel-header h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.panel-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-.requirement-id { font-size: 11px; font-weight: 600; color: var(--text-muted); letter-spacing: 0.04em; }
-.status-chip.MuiChip-root { height: 20px; font-size: 11px; }
-.status-planned.MuiChip-root { color: var(--planned-text); border-color: var(--planned-border); background: var(--planned-bg); }
-.status-partial.MuiChip-root { color: var(--partial-text); border-color: var(--partial-border); background: var(--partial-bg); }
-
 .panel-progress { flex: none; height: 2px !important; }
 
 .panel-body {
@@ -266,9 +250,11 @@
 .weight-list .MuiSlider-root { padding: 10px 0; }
 
 .legend-list { list-style: none; margin: 12px 0 0; padding: 0; }
-.legend-list li { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.legend-list li { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
 .legend-list li + li { border-top: 1px solid var(--divider-soft); }
-.legend-name { flex: 1; }
+.legend-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.legend-name { font-weight: 500; }
+.legend-description { color: var(--text-muted); font-size: 12px; line-height: 1.35; }
 .legend-count { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .help-list { margin: 12px 0 0; }

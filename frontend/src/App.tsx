@@ -295,6 +295,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
           <FeaturePanelHost
             feature={activeFeature}
             games={games ?? []}
+            mapVersion={map?.version ?? ''}
             genres={genres}
             selectedGenre={activeGenre}
             onGenreChange={setSelectedGenre}

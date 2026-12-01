@@ -14,8 +14,6 @@ export default function GenresPanel({ genres, selectedGenre, onGenreChange, onCl
   return (
     <FeaturePanel
       title="Genres"
-      requirement="GV 1"
-      status="available"
       summary="Choose one genre to fade the other games. Games keep their positions on the map."
       onClose={onClose}
     >
