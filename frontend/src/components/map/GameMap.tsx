@@ -80,6 +80,7 @@ const WEB_PADDING = 90;
 const WEB_GROW_MS = 420; // each line's growth
 const WEB_STAGGER_MS = 22; // delay between one line starting and the next
 const WEB_FADE_MS = 150;
+const WEB_DIM = 0.6; // how much a selection dims the map, its dots and its labels (0 to 1)
 const GLIDE_MS = 900; // the slower camera move to a game or its web
 const ZOOM_STEP = 1.5; // per +/− key press or button click
 // Wheel zoom per pixel of scroll. Trackpad pinches arrive as Ctrl+wheel
@@ -409,23 +410,26 @@ export default function GameMap({
 
     // Dims the map, then shoots a line from a game to each similar game, most
     // similar first. A web that is fading out belongs to the previous selection.
-    function drawWeb(ctx: CanvasRenderingContext2D, colors: MapPalette, radius: number) {
-      if (!web) return;
+    // Returns how far the map is dimmed, 0 (not at all) to 1 (fully), so the
+    // labels can dim with it.
+    function drawWeb(ctx: CanvasRenderingContext2D, colors: MapPalette, radius: number): number {
+      if (!web) return 0;
       const now = performance.now();
       const still = reducedMotion.matches;
       const fade = web.fadingSince === null ? 1 : still ? 0 : 1 - (now - web.fadingSince) / WEB_FADE_MS;
       const source = shownIndex(web.source);
       if (fade <= 0 || source < 0) {
         web = null;
-        return;
+        return 0;
       }
       const { zoom, panX, panY } = view;
       const elapsed = still ? Infinity : now - web.startedAt;
       const fromX = geometry.xs[source] * zoom + panX;
       const fromY = geometry.ys[source] * zoom + panY;
       let moving = web.fadingSince !== null;
+      const dimmed = Math.min(1, elapsed / WEB_GROW_MS) * fade;
 
-      ctx.globalAlpha = 0.6 * Math.min(1, elapsed / WEB_GROW_MS) * fade;
+      ctx.globalAlpha = WEB_DIM * dimmed;
       ctx.fillStyle = colors.halo;
       ctx.fillRect(0, 0, width, height);
 
@@ -463,6 +467,7 @@ export default function GameMap({
       ctx.globalAlpha = 1;
       // A running camera animation already draws every frame.
       if (moving && !animation) render();
+      return dimmed;
     }
 
     // A long name splits at the space nearest its middle, so both lines are similar widths.
@@ -476,8 +481,9 @@ export default function GameMap({
 
     // Cluster names over their areas, like regions on a paper map. Only on the
     // full map, fading out as the user zooms in. They claim their space before
-    // the game labels, which then avoid them.
-    function drawRegions(ctx: CanvasRenderingContext2D, colors: MapPalette, placed: Box[], labelBottom: number) {
+    // the game labels, which then avoid them. `alpha` dims them with the map
+    // while a game is selected.
+    function drawRegions(ctx: CanvasRenderingContext2D, colors: MapPalette, placed: Box[], labelBottom: number, alpha: number) {
       const anchors = regionsRef.current;
       if (anchors.length === 0 || geometry !== model.full) return;
       const zoomRatio = view.zoom / fitZoom;
@@ -513,7 +519,7 @@ export default function GameMap({
         if (!box) continue;
         regionBoxes.push(box);
         if (strength >= 0.5) placed.push(box);
-        ctx.globalAlpha = 0.92 * strength;
+        ctx.globalAlpha = 0.92 * strength * alpha;
         lines.forEach((line, i) => {
           const ly = top + REGION_LINE_HEIGHT * (i + 0.5);
           ctx.strokeStyle = colors.halo;
@@ -535,7 +541,11 @@ export default function GameMap({
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
 
-      drawWeb(ctx, colors, radius);
+      // While a game is selected, the map dims and so do the labels, except
+      // those of the selected game and its similar games.
+      const dimmed = drawWeb(ctx, colors, radius);
+      const dimmedAlpha = 1 - WEB_DIM * dimmed;
+      const inWeb = new Set(web && dimmed > 0 ? [web.source, ...web.targets] : []);
 
       // Selected and hovered games get a tooltip-style label, reserved first so
       // the popular labels avoid them.
@@ -554,7 +564,7 @@ export default function GameMap({
         tips.push({ d, box, textX, y, weight });
       }
 
-      drawRegions(ctx, colors, placed, labelBottom);
+      drawRegions(ctx, colors, placed, labelBottom, dimmedAlpha);
 
       const limit = view.zoom > fitZoom * 1.05 ? LABELS_ZOOMED : LABELS_OVERVIEW;
       const { fades, memberStart } = model.data;
@@ -574,12 +584,14 @@ export default function GameMap({
         const box: Box = [textX - 2, y - size * 0.6, textX + ctx.measureText(title).width + 2, y + size * 0.6];
         if (box[3] > labelBottom || overlaps(box, placed)) continue;
         placed.push(box);
+        ctx.globalAlpha = inWeb.has(model.gameAt(d).id) ? 1 : dimmedAlpha;
         ctx.lineWidth = size >= 14 ? Math.max(3, size / 5) : 2.5;
         ctx.strokeStyle = colors.halo;
         ctx.strokeText(title, textX, y);
         ctx.fillStyle = size >= 14 ? colors.text : colors.muted;
         ctx.fillText(title, textX, y);
       }
+      ctx.globalAlpha = 1;
 
       // Hovered and selected dots, drawn opaque above the rest.
       for (const { d } of tips) {
