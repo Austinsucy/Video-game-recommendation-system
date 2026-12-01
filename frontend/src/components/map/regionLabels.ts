@@ -4,11 +4,33 @@ import type { MapGame } from '../../services/gameService';
 export interface RegionAnchor {
   clusterId: number;
   name: string;
+  /** The cluster's #rrggbb color on the map. */
+  color: string;
   x: number;
   y: number;
 }
 
 const GRID = 48; // cells per side when looking for a cluster's heartland
+
+/**
+ * A cluster color made readable as text on the map background: mixed toward
+ * white on a dark map and toward black on a light one, so the yellow and grey
+ * clusters stay legible in both themes while keeping their hue.
+ */
+export function regionTextColor(clusterHex: string, darkBackground: boolean): string {
+  const value = parseInt(clusterHex.slice(1), 16);
+  const target = darkBackground ? 255 : 0;
+  const amount = darkBackground ? 0.5 : 0.45;
+  const mix = (channel: number) => Math.round(channel + (target - channel) * amount);
+  return `rgb(${mix((value >> 16) & 255)} ${mix((value >> 8) & 255)} ${mix(value & 255)})`;
+}
+
+/** True when a #rrggbb color is dark (relative luminance under 0.5). */
+export function isDark(hex: string): boolean {
+  const value = parseInt(hex.slice(1), 16);
+  const lum = 0.2126 * ((value >> 16) & 255) + 0.7152 * ((value >> 8) & 255) + 0.0722 * (value & 255);
+  return lum < 128;
+}
 
 /**
  * One spot per named cluster for its region label: the middle of the patch
@@ -70,15 +92,16 @@ export function regionAnchors(games: MapGame[], names: ReadonlyMap<number, strin
     }
     if (best < 0) return;
     const bx = best % GRID, by = Math.floor(best / GRID);
-    let sx = 0, sy = 0, n = 0;
+    let sx = 0, sy = 0, n = 0, color = '';
     for (const g of games) {
       if (g.clusterId !== clusterId) continue;
+      color ||= g.clusterColor;
       const cell = cellOf(g);
       if (Math.abs((cell % GRID) - bx) <= 1 && Math.abs(Math.floor(cell / GRID) - by) <= 1) {
         sx += g.x; sy += g.y; n++;
       }
     }
-    anchors.push({ clusterId, name: names.get(clusterId)!, x: sx / n, y: sy / n });
+    anchors.push({ clusterId, name: names.get(clusterId)!, color, x: sx / n, y: sy / n });
   });
   return anchors;
 }

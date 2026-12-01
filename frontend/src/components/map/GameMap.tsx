@@ -7,7 +7,7 @@ import { buildDotModel, type LibraryOverlay, type SceneGeometry } from './dotMod
 import { hexToRgb, readPalette, type MapPalette } from './mapPalette';
 import { baseRadius, labelSize } from './mapScale';
 import { easeInOut, easeOut, glideView, viewForBox, type Box, type View } from './mapView';
-import { regionAnchors, type RegionAnchor } from './regionLabels';
+import { isDark, regionAnchors, regionTextColor, type RegionAnchor } from './regionLabels';
 import {
   REST, sampleTransition, type MapScene, type SceneBlend, type SceneState, type SceneTransition,
 } from './transition';
@@ -104,10 +104,14 @@ const STATUS_LINE_HEIGHT = 36; // keep labels clear of the .map-status line
 // labels take over.
 const REGION_FULL = 1.4;
 const REGION_GONE = 3;
-const REGION_FONT_SIZE = 13;
-const REGION_LINE_HEIGHT = 16;
-const REGION_MAX_WIDTH = 190; // px; longer names wrap onto a second line
-const REGION_SHIFTS = [0, -18, 18, -36, 36]; // px tried, in order, when a region label would overlap another
+// Region labels are larger, lighter and spaced wider than game labels, and
+// take their cluster's color, so they read as areas rather than places.
+const REGION_FONT = '500 16px "Inter", "Segoe UI", system-ui, sans-serif';
+const REGION_LETTER_SPACING = '3px';
+const REGION_OPACITY = 0.88;
+const REGION_LINE_HEIGHT = 20;
+const REGION_MAX_WIDTH = 230; // px; longer names wrap onto a second line
+const REGION_SHIFTS = [0, -22, 22, -44, 44]; // px tried, in order, when a region label would overlap another
 
 const FONT_FAMILY = '"Inter", "Segoe UI", system-ui, sans-serif';
 
@@ -493,10 +497,11 @@ export default function GameMap({
       if (strength <= 0) return;
 
       ctx.save();
-      ctx.font = font(REGION_FONT_SIZE, 700);
-      ctx.letterSpacing = '1.5px';
+      ctx.font = REGION_FONT;
+      ctx.letterSpacing = REGION_LETTER_SPACING;
       ctx.textAlign = 'center';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 4.5;
+      const darkMap = isDark(colors.halo);
       // Faint labels (mostly faded out) no longer push game labels away.
       const regionBoxes: Box[] = [];
       for (const anchor of anchors) {
@@ -520,12 +525,12 @@ export default function GameMap({
         if (!box) continue;
         regionBoxes.push(box);
         if (strength >= 0.5) placed.push(box);
-        ctx.globalAlpha = 0.92 * strength * alpha;
+        ctx.globalAlpha = REGION_OPACITY * strength * alpha;
         lines.forEach((line, i) => {
           const ly = top + REGION_LINE_HEIGHT * (i + 0.5);
           ctx.strokeStyle = colors.halo;
           ctx.strokeText(line, x, ly);
-          ctx.fillStyle = colors.text;
+          ctx.fillStyle = regionTextColor(anchor.color, darkMap);
           ctx.fillText(line, x, ly);
         });
       }
