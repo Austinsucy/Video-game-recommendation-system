@@ -313,6 +313,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
         {selectedGame && (
           <GameInfoPanel
             game={selectedGame}
+            mapVersion={map?.version ?? ''}
             details={visibleDetails}
             error={visibleError}
             onClose={closeInfoPanel}

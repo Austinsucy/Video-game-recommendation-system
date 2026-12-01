@@ -250,11 +250,9 @@
 .weight-list .MuiSlider-root { padding: 10px 0; }
 
 .legend-list { list-style: none; margin: 12px 0 0; padding: 0; }
-.legend-list li { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.legend-list li { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
 .legend-list li + li { border-top: 1px solid var(--divider-soft); }
-.legend-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.legend-name { font-weight: 500; }
-.legend-description { color: var(--text-muted); font-size: 12px; line-height: 1.35; }
+.legend-name { flex: 1; }
 .legend-count { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .help-list { margin: 12px 0 0; }
