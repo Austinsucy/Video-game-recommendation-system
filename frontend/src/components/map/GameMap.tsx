@@ -484,16 +484,22 @@ export default function GameMap({
       return [text.slice(0, split), text.slice(split + 1)];
     }
 
+    // How strongly region labels show at the current zoom: 1 up to
+    // REGION_FULL x the fitted zoom, 0 from REGION_GONE x, and always 0 when
+    // there are none (another map version, or the library scene).
+    function regionStrength() {
+      if (regionsRef.current.length === 0 || geometry !== model.full) return 0;
+      const zoomRatio = view.zoom / fitZoom;
+      return Math.max(0, Math.min(1, 1 - (zoomRatio - REGION_FULL) / (REGION_GONE - REGION_FULL)));
+    }
+
     // Cluster names over their areas, like regions on a paper map. Only on the
     // full map, fading out as the user zooms in. They claim their space before
     // the game labels, which then avoid them. `alpha` dims them with the map
     // while a game is selected.
     function drawRegions(ctx: CanvasRenderingContext2D, colors: MapPalette, placed: Box[], labelBottom: number, alpha: number) {
       const anchors = regionsRef.current;
-      if (anchors.length === 0 || geometry !== model.full) return;
-      const zoomRatio = view.zoom / fitZoom;
-      const visible = 1 - (zoomRatio - REGION_FULL) / (REGION_GONE - REGION_FULL);
-      const strength = Math.min(1, visible);
+      const strength = regionStrength();
       if (strength <= 0) return;
 
       ctx.save();
@@ -606,7 +612,11 @@ export default function GameMap({
 
       drawRegions(ctx, colors, placed, labelBottom, dimmedAlpha);
 
-      const limit = view.zoom > fitZoom * 1.05 ? LABELS_ZOOMED : LABELS_OVERVIEW;
+      // Popular game labels cross-fade with the region labels: hidden while
+      // the regions are fully shown (zoomed out), fading in as they fade out.
+      // Selected, hovered and similar-game labels above are not affected.
+      const gameLabels = 1 - regionStrength();
+      const limit = gameLabels <= 0 ? 0 : view.zoom > fitZoom * 1.05 ? LABELS_ZOOMED : LABELS_OVERVIEW;
       const { fades, memberStart } = model.data;
       const firstLabelled = dotView.highlight > 0 ? memberStart : 0;
       let taken = 0;
@@ -624,7 +634,7 @@ export default function GameMap({
         const box: Box = [textX - 2, y - size * 0.6, textX + ctx.measureText(title).width + 2, y + size * 0.6];
         if (box[3] > labelBottom || overlaps(box, placed)) continue;
         placed.push(box);
-        ctx.globalAlpha = inWeb.has(model.gameAt(d).id) ? 1 : dimmedAlpha;
+        ctx.globalAlpha = (inWeb.has(model.gameAt(d).id) ? 1 : dimmedAlpha) * gameLabels;
         ctx.lineWidth = size >= 14 ? Math.max(3, size / 5) : 2.5;
         ctx.strokeStyle = colors.halo;
         ctx.strokeText(title, textX, y);
