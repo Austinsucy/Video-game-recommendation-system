@@ -1,11 +1,9 @@
 import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeftIcon, ArrowRightIcon } from '../../components/icons';
-import { STATUS_LABEL } from '../featureStatus';
 import type { TourPlacement, TourStep } from './tourSteps';
 
 interface GuidedTourProps {
@@ -163,14 +161,6 @@ export default function GuidedTour({ steps, onClose }: GuidedTourProps) {
           <span className="tour-count" aria-live="polite">
             Step {index + 1} of {steps.length}
           </span>
-          {step.status && (
-            <Chip
-              size="small"
-              variant="outlined"
-              label={STATUS_LABEL[step.status]}
-              className={`status-chip status-${step.status}`}
-            />
-          )}
         </div>
         <h2 id="tour-title" className="tour-title">{step.title}</h2>
         <p id="tour-body" className="tour-body">{step.body}</p>

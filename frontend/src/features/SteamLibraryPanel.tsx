@@ -35,8 +35,6 @@ export default function SteamLibraryPanel({
   return (
     <FeaturePanel
       title="Steam Library"
-      requirement="SI 1"
-      status="available"
       summary="Enter your Steam ID to see only the games you own, laid out on their own map. Your Steam game details must be set to public. The site never asks for a password or email."
       onClose={onClose}
     >

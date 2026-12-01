@@ -1,23 +1,16 @@
-import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { CloseIcon } from '../components/icons';
-import { STATUS_LABEL, type FeatureStatus } from './featureStatus';
-
-export type { FeatureStatus };
 
 interface FeaturePanelProps {
   title: string;
-  /** Requirement id from the System Requirements document, e.g. "SC 1". */
-  requirement: string;
-  status: FeatureStatus;
   summary: string;
   onClose: () => void;
   children?: ReactNode;
 }
 
 /** Shared frame for the toolbar feature panels. */
-export default function FeaturePanel({ title, requirement, status, summary, onClose, children }: FeaturePanelProps) {
+export default function FeaturePanel({ title, summary, onClose, children }: FeaturePanelProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -39,15 +32,6 @@ export default function FeaturePanel({ title, requirement, status, summary, onCl
       <header className="panel-header">
         <div className="panel-heading">
           <h2 id="feature-panel-title" ref={headingRef} tabIndex={-1}>{title}</h2>
-          <div className="panel-meta">
-            <span className="requirement-id">{requirement}</span>
-            <Chip
-              size="small"
-              variant="outlined"
-              label={STATUS_LABEL[status]}
-              className={`status-chip status-${status}`}
-            />
-          </div>
         </div>
         <IconButton size="small" aria-label={`Close ${title}`} onClick={onClose}>
           <CloseIcon fontSize="small" />

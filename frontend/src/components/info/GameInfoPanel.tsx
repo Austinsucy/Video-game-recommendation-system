@@ -4,12 +4,15 @@ import LinearProgress from '@mui/material/LinearProgress';
 import Link from '@mui/material/Link';
 import Skeleton from '@mui/material/Skeleton';
 import { useState, type ReactNode, type Ref } from 'react';
+import { clusterName } from '../../features/clusterLabels';
 import type { GameDetails, GameSummary, MapGame } from '../../services/gameService';
 import { CloseIcon } from '../icons';
 
 interface GameInfoPanelProps {
   /** Shown immediately from the map data (GIP 1). */
   game: MapGame;
+  /** The published map's version; cluster names are written for one version. */
+  mapVersion: string;
   /** Null while loading or after an error. */
   details: GameDetails | null;
   error: string;
@@ -63,7 +66,7 @@ function Cover({ url, title, loading }: { url: string | null; title: string; loa
 }
 
 /** GIP 1 game information panel. Fields show placeholders while loading, then "Unavailable" if the data lacks them. */
-export default function GameInfoPanel({ game, details, error, onClose, onSelectSimilar, closeButtonRef }: GameInfoPanelProps) {
+export default function GameInfoPanel({ game, mapVersion, details, error, onClose, onSelectSimilar, closeButtonRef }: GameInfoPanelProps) {
   const loading = !details && !error;
   const missing = loading ? <Skeleton variant="text" width={96} /> : <Unavailable />;
   return (
@@ -82,7 +85,7 @@ export default function GameInfoPanel({ game, details, error, onClose, onSelectS
         <div className="panel-heading">
           <div className="info-cluster">
             <span className="cluster-swatch" style={{ backgroundColor: game.clusterColor }} aria-hidden="true" />
-            {game.clusterName}
+            {clusterName(mapVersion, game.clusterId, game.clusterName)}
           </div>
           <h2 id="game-info-title">{game.title}</h2>
         </div>

@@ -12,8 +12,6 @@ export default function RecommendationsPanel({ onClose }: { onClose: () => void 
   return (
     <FeaturePanel
       title="Recommendations"
-      requirement="UDR 1"
-      status="planned"
       summary="Rank how much each kind of feature matters to you, then generate a personal map. The published map is never changed."
       onClose={onClose}
     >

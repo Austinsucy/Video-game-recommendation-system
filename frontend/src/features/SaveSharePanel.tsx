@@ -5,8 +5,6 @@ export default function SaveSharePanel({ onClose }: { onClose: () => void }) {
   return (
     <FeaturePanel
       title="Save / Share"
-      requirement="MCS 1"
-      status="planned"
       summary="Save the selected game, genre filter and recommendation settings in this browser, or copy a link that restores them. No account is needed."
       onClose={onClose}
     >

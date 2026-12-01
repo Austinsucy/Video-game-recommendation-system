@@ -13,8 +13,6 @@ export default function ScanPanel({ scan, onClose }: ScanPanelProps) {
   return (
     <FeaturePanel
       title="Scan"
-      requirement="SC 1"
-      status="partial"
       summary={`Scan picks a random game every ${seconds} seconds, centres the map on it and opens its information until you stop it. With a genre filter on, it only picks games in that genre. Choosing a game yourself, closing the game information or closing this panel also stops it.`}
       onClose={onClose}
     >

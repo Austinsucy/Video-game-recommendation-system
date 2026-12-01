@@ -14,6 +14,8 @@ import type { SteamLibraryState } from './useSteamLibrary';
 interface FeaturePanelHostProps {
   feature: FeatureId;
   games: MapGame[];
+  /** The published map's version; cluster names are written for one version. */
+  mapVersion: string;
   /** Every genre on the map on screen, sorted. */
   genres: string[];
   scan: ScanState;
@@ -32,6 +34,7 @@ interface FeaturePanelHostProps {
 export default function FeaturePanelHost({
   feature,
   games,
+  mapVersion,
   genres,
   scan,
   steam,
@@ -59,7 +62,7 @@ export default function FeaturePanelHost({
       );
 
     case 'legend':
-      return <LegendPanel games={games} onClose={onClose} />;
+      return <LegendPanel games={games} mapVersion={mapVersion} onClose={onClose} />;
 
     case 'scan':
       return <ScanPanel scan={scan} onClose={onClose} />;
