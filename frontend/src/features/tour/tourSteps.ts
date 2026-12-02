@@ -74,8 +74,8 @@ export const TOUR_STEPS: TourStep[] = [
     placement: 'bottom',
   },
   {
-    title: 'Zoom and reset',
-    body: 'Zoom in and out here. Reset view brings every game back on screen if you get lost.',
+    title: 'Map controls',
+    body: 'The top button shows or hides the cluster names on the map. Below it, zoom in and out, and Reset view brings every game back on screen if you get lost.',
     target: '.map-controls',
     placement: 'left',
   },

@@ -15,6 +15,7 @@ import { TOUR_STEPS } from './features/tour/tourSteps';
 import { hasSeenTour, markTourSeen } from './features/tour/tourStorage';
 import { useScan } from './features/useScan';
 import { useSteamLibrary } from './features/useSteamLibrary';
+import { loadShowRegionNames, saveShowRegionNames } from './features/regionNamesStorage';
 import { getGameDetails, getMap } from './services/gameService';
 import type { GameDetails, GameSummary, MapData, MapGame } from './services/gameService';
 import type { ThemeMode } from './theme';
@@ -44,6 +45,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
   const [selectedGenre, setSelectedGenre] = useState('');
   const [switching, setSwitching] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [showRegionNames, setShowRegionNames] = useState(loadShowRegionNames);
   const mapRef = useRef<GameMapHandle>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
 
@@ -240,7 +242,7 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
             obscuredLeft={featurePanelOpen ? panelSpace('--feature-width') : 0}
             obscuredRight={infoPanelOpen ? panelSpace('--info-width') : 0}
             selectedGenre={activeGenre}
-            clusterNames={clusterNamesFor(map.version)}
+            clusterNames={showRegionNames ? clusterNamesFor(map.version) : null}
             onSelectGame={chooseGame}
             onClickBackground={closeInfoPanel}
             themeMode={themeMode}
@@ -265,14 +267,14 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
 
         {map && games && games.length > 0 && (
           <>
-            <p id="map-instructions" className="map-status" aria-live="polite">
+            {/* Not shown on screen; it describes the map to screen readers and announces filter counts. */}
+            <p id="map-instructions" className="visually-hidden" aria-live="polite">
               {steam.scene === 'library' && 'My library · '}
               {activeGenre
                 ? `${matchingCount.toLocaleString()} of ${games.length.toLocaleString()} games · ${activeGenre}`
                 : `${games.length.toLocaleString()} games`}
               {' · '}map {map.version}
-
-              <span className="map-hint"> · Drag to pan, scroll to zoom, click a dot for details</span>
+              {' · '}Drag to pan, scroll to zoom, click a dot for details
             </p>
             {libraryView !== 'full' && (
               <Button
@@ -289,6 +291,13 @@ export default function App({ themeMode, onToggleThemeMode }: AppProps) {
               onZoomIn={() => mapRef.current?.zoomIn()}
               onZoomOut={() => mapRef.current?.zoomOut()}
               onReset={() => mapRef.current?.resetView()}
+              regionNames={clusterNamesFor(map.version) ? {
+                on: showRegionNames,
+                onToggle: () => {
+                  saveShowRegionNames(!showRegionNames);
+                  setShowRegionNames(!showRegionNames);
+                },
+              } : null}
             />
           </>
         )}
