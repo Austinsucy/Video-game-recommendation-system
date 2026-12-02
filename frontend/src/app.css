@@ -14,7 +14,6 @@
   --hover-bg: #f1f1ee;
   --active-bg: #eef2fd;
   --divider-soft: #f0f0ec;
-  --status-bg: rgb(247 247 245 / 85%);
   --unavailable: #6b7280;
   --swatch-ring: rgb(17 24 39 / 15%);
   --error-text: #991b1b;
@@ -44,7 +43,6 @@
   --hover-bg: #252a33;
   --active-bg: #1e2a47;
   --divider-soft: #262b34;
-  --status-bg: rgb(18 21 27 / 85%);
   --unavailable: #8b93a1;
   --swatch-ring: rgb(255 255 255 / 25%);
   --error-text: #fca5a5;
@@ -146,18 +144,17 @@
 .map-error { flex-direction: column; align-items: flex-start; color: var(--text); }
 .map-error p { margin: 0; }
 
-.map-status {
+/* Read by screen readers, not shown on screen. */
+.visually-hidden {
   position: absolute;
-  left: var(--gap);
-  bottom: var(--gap);
-  max-width: calc(100% - 2 * var(--gap) - 60px);
-  margin: 0;
-  padding: 3px 8px;
-  font-size: 12px;
-  color: var(--text-muted);
-  background: var(--status-bg);
-  border-radius: 4px;
-  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .map-controls {
@@ -175,6 +172,7 @@
 .map-controls .MuiIconButton-root { border-radius: 0; color: var(--text-muted); }
 .map-controls .MuiIconButton-root + .MuiIconButton-root { border-top: 1px solid var(--border); }
 .map-controls .MuiIconButton-root:hover { color: var(--text); }
+.map-controls .MuiIconButton-root.is-on { color: var(--accent); }
 .has-info-panel .map-controls { right: calc(var(--info-width) + 2 * var(--gap)); }
 
 /* ---------- Floating panels ---------- */
@@ -339,7 +337,6 @@
   .tool-label { display: none; }
   .tool-button.MuiButton-root { min-width: 36px; padding: 0 8px; }
   .tool-button .MuiButton-startIcon { margin: 0; }
-  .map-hint { display: none; }
 }
 @media (max-width: 1023px) {
   :root { --info-width: 320px; --feature-width: 280px; }

@@ -99,7 +99,7 @@ const HIT_SLOP = 2; // px around a dot that still counts as on it
 const MIN_HIT_RADIUS = 4;
 const LABELS_OVERVIEW = 25; // most reviewed games labelled at the fitted zoom
 const LABELS_ZOOMED = 40;
-const STATUS_LINE_HEIGHT = 36; // keep labels clear of the .map-status line
+const LABEL_BOTTOM_MARGIN = 8; // px kept clear between labels and the bottom edge
 // Region labels (cluster names over their areas) are fully shown up to
 // REGION_FULL x the fitted zoom and gone by REGION_GONE x, where the game
 // labels take over.
@@ -557,7 +557,7 @@ export default function GameMap({
       const { zoom, panX, panY } = view;
       const radius = dotView.baseRadius;
       const selected = shownIndex(selectedIdRef.current);
-      const labelBottom = height - STATUS_LINE_HEIGHT;
+      const labelBottom = height - LABEL_BOTTOM_MARGIN;
       const placed: Box[] = [];
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
