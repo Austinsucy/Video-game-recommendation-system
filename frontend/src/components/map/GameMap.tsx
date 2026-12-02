@@ -484,13 +484,20 @@ export default function GameMap({
       return [text.slice(0, split), text.slice(split + 1)];
     }
 
-    // How strongly region labels show at the current zoom: 1 up to
-    // REGION_FULL x the fitted zoom, 0 from REGION_GONE x, and always 0 when
-    // there are none (another map version, or the library scene).
-    function regionStrength() {
-      if (regionsRef.current.length === 0 || geometry !== model.full) return 0;
+    // How zoomed out the full map is: 1 up to REGION_FULL x the fitted zoom,
+    // 0 from REGION_GONE x. Region labels show by this much and popular game
+    // labels by the rest, whether or not the cluster names are turned on.
+    // Always 0 on the library scene, which keeps its game labels at every zoom.
+    function overview() {
+      if (geometry !== model.full) return 0;
       const zoomRatio = view.zoom / fitZoom;
       return Math.max(0, Math.min(1, 1 - (zoomRatio - REGION_FULL) / (REGION_GONE - REGION_FULL)));
+    }
+
+    // How strongly region labels show: 0 when there are none (turned off, or
+    // no names for this map version).
+    function regionStrength() {
+      return regionsRef.current.length === 0 ? 0 : overview();
     }
 
     // Cluster names over their areas, like regions on a paper map. Only on the
@@ -621,10 +628,10 @@ export default function GameMap({
 
       drawRegions(ctx, colors, placed, labelBottom, dimmedAlpha);
 
-      // Popular game labels cross-fade with the region labels: hidden while
-      // the regions are fully shown (zoomed out), fading in as they fade out.
+      // Popular game labels are hidden when zoomed out and fade in as you zoom
+      // in, crossing over with the region labels when those are on.
       // Selected, hovered and similar-game labels above are not affected.
-      const gameLabels = 1 - regionStrength();
+      const gameLabels = 1 - overview();
       const limit = gameLabels <= 0 ? 0 : view.zoom > fitZoom * 1.05 ? LABELS_ZOOMED : LABELS_OVERVIEW;
       const { fades, memberStart } = model.data;
       const firstLabelled = dotView.highlight > 0 ? memberStart : 0;
